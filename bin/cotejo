@@ -1,0 +1,12 @@
+#!/bin/sh
+# Usa node si está; si no, el runtime que ya trae la app.
+self=$0
+while [ -L "$self" ]; do
+  link=$(readlink "$self")
+  case $link in /*) self=$link ;; *) self=$(dirname "$self")/$link ;; esac
+done
+dir=$(cd "$(dirname "$self")/.." && pwd)
+cli="$dir/dist/cli.js"
+app="$dir/../../MacOS/Cotejo"
+if [ -x "$app" ]; then ELECTRON_RUN_AS_NODE=1 exec "$app" "$cli" "$@"; fi
+exec node "$cli" "$@"

@@ -1,0 +1,65 @@
+{
+  "name": "cotejo",
+  "productName": "Cotejo",
+  "version": "0.1.0",
+  "description": "Code review de PRs de GitHub en el escritorio, con un canal local para coding agents",
+  "private": true,
+  "license": "UNLICENSED",
+  "main": "dist/main.js",
+  "bin": {
+    "cotejo": "bin/cotejo"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "npm run build && electron .",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build && node --test \"test/*.test.mjs\"",
+    "demo": "npm run build && node scripts/demo.mjs",
+    "dist": "npm run build && electron-builder --mac"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@octokit/graphql-schema": "^16.0.0",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "chokidar": "^6.0.1",
+    "dompurify": "^3.5.2",
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "graphql": "^17.2.0",
+    "marked": "^18.4.5",
+    "monaco-editor": "^0.58.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^7.1.2",
+    "zod": "^4.6.7"
+  },
+  "build": {
+    "publish": null,
+    "appId": "dev.cotejo.app",
+    "productName": "Cotejo",
+    "asar": false,
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**",
+      "!dist/**/*.map",
+      "!dist/core.mjs",
+      "bin/**",
+      "package.json"
+    ],
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "identity": "-",
+      "hardenedRuntime": false
+    }
+  }
+}
