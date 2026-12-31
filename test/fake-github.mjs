@@ -11,7 +11,7 @@ export async function startFakeGitHub({ files, title = 'Un PR', body = '', headR
   // files: [{ path, before, after, patch, status }]
   const db = {
     viewer, head: 'h'.padEnd(40, '1'), prevHead: 'p'.padEnd(40, '3'), base: 'b'.padEnd(40, '2'), prevFiles: {},
-    threads: [], reviews: [], comments: timeline, viewed: new Set(), log: [], fail: null, n: 0, lastReviewed: null,
+    paths: [], threads: [], reviews: [], comments: timeline, viewed: new Set(), log: [], fail: null, n: 0, lastReviewed: null,
   }
   const id = kind => `${kind}_${++db.n}`
   const now = () => new Date().toISOString()
@@ -64,7 +64,7 @@ export async function startFakeGitHub({ files, title = 'Un PR', body = '', headR
   const server = createServer(async (req, res) => {
     let raw = ''; for await (const c of req) raw += c
     const url = new URL(req.url, 'http://x'), send = (status, x) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(typeof x === 'string' ? x : JSON.stringify(x)) }
-    if (url.pathname === '/graphql') {
+    if (/^(\/api)?\/graphql$/.test(url.pathname)) {
       const { query, variables } = JSON.parse(raw), name = query.match(/\) \{ (\w+)/)?.[1] ?? 'viewer'
       db.log.push(query.startsWith('mutation') ? name : 'query')
       if (db.fail && db.fail.match === name) {
@@ -77,7 +77,7 @@ export async function startFakeGitHub({ files, title = 'Un PR', body = '', headR
       if (out.errors && !db.quiet) console.error(out.errors.map(e => e.message))
       return send(200, out)
     }
-    db.log.push('rest')
+    db.log.push('rest'); db.paths.push(url.pathname)
     let m
     if (/\/pulls\/7\/files$/.test(url.pathname)) return send(200, files.map(restFile))
     if ((m = url.pathname.match(/\/compare\/(\w+)\.\.\.(\w+)$/))) {

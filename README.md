@@ -15,6 +15,23 @@ npm run dist    # .dmg y .zip en release/ (correlo en la Mac)
 
 El token sale de `COTEJO_TOKEN`, del que hayas guardado en la app (cifrado con el Keychain) o de tu sesión de `gh`, en ese orden.
 
+### GitHub Enterprise Server (on-prem)
+
+Se puede usar junto con github.com. Si ya hiciste `gh auth login --hostname github.miempresa.com`, aparece solo. Si no, agregalo en **Ajustes → Cuentas**. La app usa los certificados y el proxy del sistema. Las queries están validadas contra los schemas de GHES 3.20 y 3.23; versiones más viejas pueden andar, pero no están verificadas.
+
+Donde se escribe un PR o un repo a mano, va con el servidor adelante: `github.miempresa.com/owner/repo#123`.
+
+### Tus repos locales
+
+En **Ajustes → Repos en tu disco** elegís un repo o la carpeta que los contiene. A partir de ahí:
+
+- El código y los diffs salen de tu repo con git. Si falta un commit, lo trae con `git fetch`, sin mover branches ni tocar tus archivos.
+- La pantalla principal lista todos los worktrees, con su branch, lo que tienen sin commitear y su PR.
+- En el PR, el selector de cambios suma **En tu disco, sin pushear**: lo que hay en cada worktree y todavía no está en el PR. Se actualiza solo mientras el agente trabaja. Es de solo lectura: para comentar, volvé a "Todos los cambios".
+- **O** abre la línea en IntelliJ, VS Code o Cursor.
+
+Sin repo vinculado, todo se baja del API.
+
 El build lleva firma ad-hoc: sirve para tu máquina. Para repartirlo hace falta firmarlo y notarizarlo con una cuenta de Apple Developer.
 
 ## El agente
@@ -56,7 +73,7 @@ cotejo wait                       # se queda esperando el próximo comentario
 
 | Carpeta | Qué hay |
 |---|---|
-| `src/core` | store, cliente de GitHub, sync. Sin Electron |
+| `src/core` | store, cliente de GitHub, sync y lectura de repos locales. Sin Electron |
 | `src/cli` | CLI y servidor MCP |
 | `src/main` | proceso principal de Electron |
 | `src/renderer` | UI: React y el diff de Monaco |

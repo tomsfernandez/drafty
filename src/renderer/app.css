@@ -37,10 +37,12 @@ i { font-style: normal; } small { display: block; color: var(--dim); font-size: 
 .bar > :is(button, input) { -webkit-app-region: no-drag; } .mac .bar { padding-left: 84px; } .bar .grow { flex: 1; }
 .heading { flex: 1; min-width: 0; } .heading > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .drag { position: fixed; inset: 0 0 auto; height: 40px; -webkit-app-region: drag; }
-.login { height: 100%; display: grid; place-content: center; } .login form { width: 420px; } .login h1 { font-size: 22px; }
+.login { height: 100%; display: grid; place-content: center; } .login > div:last-child { width: 420px; } .login h1 { font-size: 22px; }
 
 .inbox { height: 100%; display: flex; flex-direction: column; } .inbox main { overflow: auto; padding: 8px 24px 32px; } .inbox section { max-width: 1000px; margin: 0 auto; } .inbox h3 { font-size: 13px; margin: 20px 10px 6px; }
 .pr-row { display: flex; width: 100%; gap: 12px; text-align: left; border-color: transparent; background: none; padding: 8px 10px; align-items: center; white-space: normal; } .pr-row .title { flex: 1; } .pr-row .size { text-align: right; }
+.wt { padding: 0 10px 0 0; } .wt .title { background: none; border: 0; padding: 8px 10px; text-align: left; white-space: normal; } .wt .title:disabled { opacity: 1; }
+.line { display: flex; align-items: center; gap: 8px; margin: 6px 0; } .dialog h3 { font-size: 13px; margin: 18px 0 6px; } .dialog { max-height: 86vh; overflow: auto; }
 .check.ok { color: var(--add); } .check.bad { color: var(--del); } .check.wait { color: var(--warn); }
 
 .review { height: 100%; display: flex; flex-direction: column; } .body { flex: 1; display: flex; min-height: 0; }

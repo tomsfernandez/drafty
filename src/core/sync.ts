@@ -1,4 +1,5 @@
 import { GitHubError, type GitHub, type ReviewEvent, type ReviewThreadInput } from './github.ts'
+import type { Checkout } from './checkout.ts'
 import { relocate } from './patch.ts'
 import { withAgentMarker, type Store } from './store.ts'
 import { prKey, type ChangedFile, type Op, type PrRef, type Snapshot, type ThreadOp } from './types.ts'
@@ -13,8 +14,11 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 export class Syncer {
   private readonly locks = new Map<string, Promise<unknown>>()
   private readonly store: Store
-  private readonly gh: () => GitHub
-  constructor(store: Store, gh: () => GitHub) { this.store = store; this.gh = gh }
+  private readonly gh: (r: PrRef) => GitHub
+  private readonly checkout: (r: PrRef) => Checkout | null
+  constructor(store: Store, gh: (r: PrRef) => GitHub, checkout: (r: PrRef) => Checkout | null = () => null) {
+    this.store = store; this.gh = gh; this.checkout = checkout
+  }
 
   private exclusive<T>(r: PrRef, fn: () => Promise<T>): Promise<T> {
     const key = prKey(r)
@@ -37,7 +41,7 @@ export class Syncer {
   flush(r: PrRef): Promise<void> { return this.exclusive(r, () => this.push(r)) }
 
   private async pull(r: PrRef) {
-    this.store.saveSnapshot(await this.gh().pullRequest(r, this.store.snapshot(r)))
+    this.store.saveSnapshot(await this.gh(r).pullRequest(r, this.store.snapshot(r)))
     this.adoptSent(r)
     this.sweep(r)
     await this.reanchor(r)
@@ -61,7 +65,7 @@ export class Syncer {
 
   private async refreshThreads(r: PrRef) {
     const s = this.store.snapshot(r)!
-    this.store.saveSnapshot({ ...s, threads: await this.gh().threads(s.id) })
+    this.store.saveSnapshot({ ...s, threads: await this.gh(r).threads(s.id) })
     this.sweep(r)
   }
 
@@ -98,12 +102,12 @@ export class Syncer {
       let result: 'ok' | 'failed' | 'offline'
       if (o.kind === 'thread') {
         result = await this.send(r, [o], async () => {
-          const reviewId = await this.gh().submitReview(snap.id, snap.headSha, 'COMMENT', '', [threadInput(o)])
+          const reviewId = await this.gh(r).submitReview(snap.id, snap.headSha, 'COMMENT', '', [threadInput(o)])
           await this.adopt(r, reviewId, [o])
         })
       } else if (o.kind === 'comment') {
         result = await this.send(r, [o], async () => {
-          const remoteId = await this.gh().addComment(snap.id, outgoingBody(o))
+          const remoteId = await this.gh(r).addComment(snap.id, outgoingBody(o))
           this.store.saveOp(r, { ...o, status: 'sent', remoteId })
           this.store.saveSnapshot({ ...snap, timeline: [...snap.timeline, { id: remoteId, kind: 'comment', author: snap.viewer, body: o.body, createdAt: o.createdAt }] })
           this.sweep(r)
@@ -113,9 +117,9 @@ export class Syncer {
         if (!remote || stuck.has(o.threadId)) continue // el thread todavía es draft, o hay algo trabado antes: se respeta el orden
         result = await this.send(r, [o], async () => {
           if (o.kind === 'reply') {
-            this.store.saveOp(r, { ...o, status: 'sent', remoteId: await this.gh().reply(remote, outgoingBody(o)) })
+            this.store.saveOp(r, { ...o, status: 'sent', remoteId: await this.gh(r).reply(remote, outgoingBody(o)) })
           } else {
-            await this.gh().setResolved(remote, o.resolved)
+            await this.gh(r).setResolved(remote, o.resolved)
             const now = this.store.snapshot(r)!
             this.store.saveSnapshot({ ...now, threads: now.threads.map(t => t.id === remote ? { ...t, resolved: o.resolved } : t) })
             this.store.deleteOp(r, o.id)
@@ -141,7 +145,7 @@ export class Syncer {
   /** La mutation no devuelve los ids de los threads: se buscan por el review recién creado. */
   private async adopt(r: PrRef, reviewId: string, ops: ThreadOp[]) {
     for (const o of ops) this.store.saveOp(r, { ...o, status: 'sent', remoteId: reviewId, error: undefined })
-    const threads = await this.gh().threads(this.store.snapshot(r)!.id).catch(() => null)
+    const threads = await this.gh(r).threads(this.store.snapshot(r)!.id).catch(() => null)
     if (!threads) return // el próximo pull los adopta
     this.store.saveSnapshot({ ...this.store.snapshot(r)!, threads })
     this.adoptSent(r)
@@ -175,7 +179,7 @@ export class Syncer {
       if (lost) throw new Error(`${lost} draft(s) apuntan a código que ya no está. Descartalos o volvé a comentarlos.`)
       if (event !== 'APPROVE' && !body.trim() && !drafts.length) throw new Error('Un review vacío solo puede ser Approve')
       try {
-        const reviewId = await this.gh().submitReview(snap.id, reviewedSha, event, body, drafts.map(threadInput))
+        const reviewId = await this.gh(r).submitReview(snap.id, reviewedSha, event, body, drafts.map(threadInput))
         await this.adopt(r, reviewId, drafts)
       } catch (e) {
         // Los drafts siguen siendo drafts: GitHub acepta o rechaza el review entero.
@@ -192,7 +196,7 @@ export class Syncer {
   setViewed(r: PrRef, path: string, viewed: boolean): Promise<void> {
     return this.exclusive(r, async () => {
       const s = this.store.snapshot(r)!
-      await this.gh().setViewed(s.id, path, viewed)
+      await this.gh(r).setViewed(s.id, path, viewed)
       this.store.saveSnapshot({ ...s, files: s.files.map(f => f.path === path ? { ...f, viewed } : f) })
     })
   }
@@ -206,7 +210,8 @@ export class Syncer {
   async content(r: PrRef, sha: string, path: string): Promise<string> {
     const hit = this.store.readBlob(r, sha, path)
     if (hit !== null) return hit
-    const text = await this.gh().content(r, sha, path)
+    const local = this.checkout(r)
+    const text = local && await local.ensure(r, sha) ? await local.content(sha, path) : await this.gh(r).content(r, sha, path)
     this.store.writeBlob(r, sha, path, text)
     return text
   }
@@ -215,9 +220,16 @@ export class Syncer {
   async range(r: PrRef, base: string, head: string): Promise<ChangedFile[]> {
     const snap = this.store.snapshot(r)!
     const viewed = new Set(snap.files.filter(f => f.viewed).map(f => f.path))
-    const c = await this.gh().compare(r, base, head)
+    const local = this.checkout(r)
+    if (local && await local.ensure(r, base) && await local.ensure(r, head)) {
+      const [files, linear] = await Promise.all([local.compare(base, head), local.isAncestor(base, head)])
+      // Después de un rebase, el diff directo también trae lo que entró por la base: se queda con lo del PR.
+      const mine = new Set(snap.files.flatMap(f => [f.path, f.oldPath]))
+      return files.filter(f => linear || mine.has(f.path)).map(f => ({ ...f, viewed: viewed.has(f.path) }))
+    }
+    const c = await this.gh(r).compare(r, base, head)
     if (c.mergeBase === base) return c.files.map(f => ({ ...f, viewed: viewed.has(f.path) }))
-    const [a, b] = await Promise.all([this.gh().tree(r, base), this.gh().tree(r, head)])
+    const [a, b] = await Promise.all([this.gh(r).tree(r, base), this.gh(r).tree(r, head)])
     return snap.files.filter(f => a.get(f.path) !== b.get(f.path)).map(f => ({
       ...f, oldPath: f.path, additions: 0, deletions: 0, status: !a.has(f.path) ? 'added' : !b.has(f.path) ? 'removed' : 'modified',
     }))

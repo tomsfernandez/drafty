@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { matchRemote, parseRemotes } from './checkout.ts'
 import type { Store } from './store.ts'
 import { parsePrRef, prKey, type PrRef, type Snapshot, type Thread } from './types.ts'
 
@@ -10,16 +11,18 @@ const git = (cwd: string, ...args: string[]) => {
 export function resolvePr(store: Store, cwd: string, explicit?: string): PrRef {
   if (explicit) {
     const ref = parsePrRef(explicit)
-    if (!ref) throw new Error(`PR inválido: "${explicit}". Formato: owner/repo#123`)
+    if (!ref) throw new Error(`PR inválido: "${explicit}". Formato: owner/repo#123, o host/owner/repo#123 en GitHub Enterprise`)
     if (!store.snapshot(ref)) throw new Error(`${prKey(ref)} no está en Cotejo. Abrilo una vez en la app.`)
     return ref
   }
-  const remotes = [...git(cwd, 'remote', '-v').matchAll(/[/:]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/? \((?:fetch|push)\)/g)].map(m => `${m[1]}/${m[2]}`.toLowerCase())
+  const remotes = parseRemotes(git(cwd, 'remote', '-v') + '\n')
   const branch = git(cwd, 'rev-parse', '--abbrev-ref', 'HEAD')
   const prs = store.listPrs()
-  const inRepo = prs.filter(p => remotes.includes(`${p.owner}/${p.repo}`.toLowerCase()))
+  const inRepo = prs.filter(p => matchRemote(remotes, p))
   const matches = inRepo.filter(p => p.headRef === branch)
+  // Un agente suele trabajar en un worktree con su propio branch, salido del PR.
   const best = matches.find(p => p.state === 'OPEN') ?? matches[0]
+    ?? inRepo.find(p => p.state === 'OPEN' && git(cwd, 'merge-base', p.headSha, 'HEAD') === p.headSha)
   if (best) return best
   const list = (inRepo.length ? inRepo : prs).slice(0, 10).map(p => `  ${prKey(p)}  ${p.title}`).join('\n')
   throw new Error(`Ningún PR abierto en Cotejo coincide con el branch "${branch || '(sin git)'}". Indicá uno:\n${list || '  (todavía no hay PRs sincronizados)'}`)

@@ -27,6 +27,7 @@ export interface DiffHandle {
   /** false si no quedan cambios en esa dirección. */
   step(dir: 'next' | 'previous'): boolean
   comment(): void
+  line(): number
   reveal(thread: Thread): void
 }
 interface Draft { side: Side; line: number; startLine: number | null }
@@ -43,7 +44,11 @@ export function DiffView({ pr, file, prFile, base, head, commentSides, threads, 
   const [drafts, setDrafts] = useState<Draft[]>([])
   const [zones, setZones] = useState<Zone[]>([])
   const [ready, setReady] = useState(0)
-  const key = `${base}:${head}:${file.path}`
+  const shown = useRef('')
+  // Si el archivo se editó en el disco mientras se lo mira, se recarga sin moverse de lugar.
+  const place = useRef<{ file: string; view: monaco.editor.IDiffEditorViewState | null }>({ file: '', view: null })
+  const key = `${base}:${head}:${file.path}:${file.version ?? ''}`
+  const placeKey = `${base}:${head}:${file.path}`
   const sides = useRef(commentSides); sides.current = commentSides
 
   const sideEditor = (side: Side) => side === 'LEFT' ? editor.current!.getOriginalEditor() : editor.current!.getModifiedEditor()
@@ -101,7 +106,9 @@ export function DiffView({ pr, file, prFile, base, head, commentSides, threads, 
 
   useEffect(() => {
     let live = true
-    setDrafts([]); setContents(null)
+    place.current = { file: shown.current, view: editor.current?.saveViewState() ?? null }
+    shown.current = placeKey
+    setDrafts([]); setContents(c => place.current.file === placeKey ? c : null)
     api.file(pr, base, head, file).then(data => live && setContents({ key, data }), e => live && setContents({ key, error: (e as Error).message }))
     return () => { live = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -115,6 +122,7 @@ export function DiffView({ pr, file, prFile, base, head, commentSides, threads, 
     ed.setModel({ original: monaco.editor.createModel(data.original, languageOf(file.oldPath)), modified: monaco.editor.createModel(data.modified, lang) })
     old?.original.dispose(); old?.modified.dispose()
     positioned.current = ''
+    if (place.current.file === placeKey && place.current.view) { ed.restoreViewState(place.current.view); positioned.current = key }
     ed.getModifiedEditor().focus()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [contents])
@@ -150,6 +158,7 @@ export function DiffView({ pr, file, prFile, base, head, commentSides, threads, 
       return !!target
     },
     comment() { openDraft(editor.current?.getOriginalEditor().hasTextFocus() ? 'LEFT' : 'RIGHT') },
+    line: () => editor.current?.getModifiedEditor().getPosition()?.lineNumber ?? 1,
     reveal,
   }))
 

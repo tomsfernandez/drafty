@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, w
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import {
-  defaultSettings, type Author, type Comment, type Op, type PrRef, type Settings, type Snapshot, type Thread, type ThreadId,
+  defaultSettings, prKey, type Author, type Comment, type Op, type PrRef, type RepoRef, type Settings, type Snapshot, type Thread, type ThreadId,
 } from './types.ts'
 
 /**
@@ -12,6 +12,7 @@ import {
  *   <root>/prs/<owner>/<repo>/<n>/snapshot.json   foto de GitHub; la escribe solo la app
  *   <root>/prs/<owner>/<repo>/<n>/ops/<id>.json   una acción por archivo; la crea cualquiera
  *   <root>/prs/<owner>/<repo>/<n>/REVIEW.md       vista legible para agentes que solo leen archivos
+ *   <root>/prs/@<host>/<owner>/...                 lo mismo, para GitHub Enterprise
  *   <root>/blobs/...                              contenido de archivos por commit (inmutable)
  *
  * Un archivo por acción y rename atómico: app, CLI y MCP escriben a la vez sin locks.
@@ -42,11 +43,20 @@ let lastStamp = 0
 /** ISO estrictamente creciente dentro del proceso, para que el orden de las ops sea estable. */
 const stamp = () => new Date((lastStamp = Math.max(Date.now(), lastStamp + 1))).toISOString()
 
+// "@" no puede aparecer en un owner, así que no se confunde. encodeURIComponent por el ":" del puerto.
+const hostDir = (r: RepoRef) => (r.host ? [`@${encodeURIComponent(r.host)}`] : [])
+/** Inversa de prDir: segmentos relativos a prs/ -> PR y lo que quede del path. */
+export function refFromPath(parts: string[]): { ref: PrRef; rest: string[] } | null {
+  const host = parts[0]?.startsWith('@') ? decodeURIComponent(parts[0].slice(1)) : undefined
+  const [owner, repo, n, ...rest] = host ? parts.slice(1) : parts
+  return owner && repo && /^\d+$/.test(n ?? '') ? { ref: { ...(host ? { host } : {}), owner, repo, number: Number(n) }, rest } : null
+}
+
 export class Store {
   readonly root: string
   constructor(root = defaultRoot()) { this.root = root }
 
-  prDir(r: PrRef) { return join(this.root, 'prs', r.owner, r.repo, String(r.number)) }
+  prDir(r: PrRef) { return join(this.root, 'prs', ...hostDir(r), r.owner, r.repo, String(r.number)) }
 
   settings(): Settings { return { ...defaultSettings, ...readJson<Partial<Settings>>(join(this.root, 'settings.json')) } }
   saveSettings(patch: Partial<Settings>): Settings {
@@ -58,8 +68,9 @@ export class Store {
   listPrs(): Snapshot[] {
     const out: Snapshot[] = []
     const ls = (d: string) => { try { return readdirSync(d) } catch { return [] } }
-    const base = join(this.root, 'prs')
-    for (const o of ls(base)) for (const r of ls(join(base, o))) for (const n of ls(join(base, o, r))) {
+    const root = join(this.root, 'prs')
+    const bases = [root, ...ls(root).filter(d => d.startsWith('@')).map(d => join(root, d))]
+    for (const base of bases) for (const o of ls(base).filter(o => !o.startsWith('@'))) for (const r of ls(join(base, o))) for (const n of ls(join(base, o, r))) {
       const s = readJson<Snapshot>(join(base, o, r, n, 'snapshot.json'))
       if (s) out.push(s)
     }
@@ -147,7 +158,7 @@ export class Store {
   }
 
   blobPath(r: PrRef, sha: string, path: string) {
-    return join(this.root, 'blobs', r.owner, r.repo, sha.slice(0, 12), createHash('sha1').update(path).digest('hex'))
+    return join(this.root, 'blobs', ...hostDir(r), r.owner, r.repo, sha.slice(0, 12), createHash('sha1').update(path).digest('hex'))
   }
   readBlob(r: PrRef, sha: string, path: string): string | null {
     try { return readFileSync(this.blobPath(r, sha, path), 'utf8') } catch { return null }
@@ -213,7 +224,7 @@ export function mergeThreads(s: Snapshot, ops: Op[]): Thread[] {
 export function renderReview(s: Snapshot, threads: Thread[]): string {
   const open = threads.filter(t => !t.resolved)
   const out = [
-    `# ${s.owner}/${s.repo}#${s.number}: ${s.title}`, '',
+    `# ${prKey(s)}: ${s.title}`, '',
     `Branch \`${s.headRef}\` → \`${s.baseRef}\` · head \`${s.headSha.slice(0, 10)}\` · sync ${s.syncedAt}`, '',
     `${open.length} threads abiertos, ${open.filter(t => t.awaitsAgent).length} esperando respuesta.`,
     'Para responder: `cotejo reply <thread> "texto"`. No hace falta llamar a GitHub.', '',

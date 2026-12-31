@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 
 function patch(before, after) {
   const dir = mkdtempSync(join(tmpdir(), 'patch-'))
@@ -71,4 +71,30 @@ export function seed(gh) {
   gh.db.lastReviewed = gh.db.prevHead
   const t = gh.addThread({ path: 'src/payments/retry.ts', side: 'RIGHT', line: 8, body: '¿Reintentamos también los errores 4xx? Esos no se arreglan solos.' }, 'PRR_0', 'marcos')
   t.list.push(gh.comment('Buena, lo filtro por tipo de error.', 'PRR_0', 'ana'))
+}
+
+/** Clon local del repo de la demo, con un worktree donde un "agente" dejó un arreglo sin commitear. */
+export function localRepo(dir, gh) {
+  const repo = join(dir, 'shop'), agent = join(dir, 'shop-agente')
+  const git = (cwd, ...a) => execFileSync('git', ['-c', 'user.name=ana', '-c', 'user.email=ana@example.com', ...a], { cwd, encoding: 'utf8' }).trim()
+  const commit = (pick, message) => {
+    for (const f of demo.files) {
+      const text = pick(f), path = join(repo, f.path)
+      mkdirSync(dirname(path), { recursive: true })
+      if (text === undefined) rmSync(path, { force: true }); else writeFileSync(path, text)
+    }
+    git(repo, 'add', '-A'); git(repo, 'commit', '-qm', message)
+    return git(repo, 'rev-parse', 'HEAD')
+  }
+  mkdirSync(repo, { recursive: true })
+  git(repo, 'init', '-q', '-b', 'main'); git(repo, 'remote', 'add', 'origin', 'git@github.com:acme/shop.git')
+  gh.db.base = commit(f => f.before, 'Base')
+  git(repo, 'checkout', '-qb', demo.headRef)
+  gh.db.prevHead = commit(f => gh.db.prevFiles[f.path] ?? f.after, 'Primera versión')
+  gh.db.head = commit(f => f.after, 'Backoff exponencial')
+  if (gh.db.lastReviewed) gh.db.lastReviewed = gh.db.prevHead
+  git(repo, 'worktree', 'add', '-q', '-b', 'claude/idempotency', agent)
+  writeFileSync(join(agent, 'src/payments/service.ts'), demo.files[0].after
+    .replace('    const result = await withRetry', '    const idempotencyKey = crypto.randomUUID()\n    const result = await withRetry').replace('{ idempotencyKey: crypto.randomUUID() }', '{ idempotencyKey }'))
+  return { repo, agent }
 }

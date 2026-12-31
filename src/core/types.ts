@@ -1,16 +1,32 @@
 export type Side = 'LEFT' | 'RIGHT'
 export type ThreadId = string
 
-export interface PrRef { owner: string; repo: string; number: number }
-export const prKey = (r: PrRef) => `${r.owner}/${r.repo}#${r.number}`
+/** `host` solo va en GitHub Enterprise Server; sin host es github.com. */
+export interface RepoRef { host?: string; owner: string; repo: string }
+export interface PrRef extends RepoRef { number: number }
+export const DOTCOM = 'github.com'
+export const repoKey = (r: RepoRef) => `${r.host ? `${r.host}/` : ''}${r.owner}/${r.repo}`
+export const prKey = (r: PrRef) => `${repoKey(r)}#${r.number}`
+export function normalizeHost(s: string | undefined): string | undefined {
+  const h = s?.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '')
+  return !h || h === DOTCOM || h === 'www.github.com' ? undefined : h
+}
+export const isHost = (s: string) => /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::\d{1,5})?$/.test(s)
+export function parseRepoRef(s: string): RepoRef | null {
+  const m = s.trim().match(/^(?:https?:\/\/)?(?:([\w.-]+(?::\d+)?)\/)?([\w.-]+)\/([\w.-]+)$/)
+  if (!m || /^\.+$/.test(m[2]) || /^\.+$/.test(m[3])) return null
+  const host = normalizeHost(m[1])
+  if (host && !isHost(host)) return null
+  return { ...(host ? { host } : {}), owner: m[2], repo: m[3] }
+}
 export function parsePrRef(s: string): PrRef | null {
-  const m = s.trim().match(/^(?:https?:\/\/[^/]+\/)?([\w.-]+)\/([\w.-]+)(?:#|\/pull\/)(\d+)(?:[/?#].*)?$/)
-  if (!m || /^\.+$/.test(m[1]) || /^\.+$/.test(m[2])) return null
-  return { owner: m[1], repo: m[2], number: Number(m[3]) }
+  const m = s.trim().match(/^(.+?)(?:#|\/pull\/)(\d+)(?:[/?#].*)?$/)
+  const repo = m && parseRepoRef(m[1])
+  return repo ? { ...repo, number: Number(m[2]) } : null
 }
 
 export interface PrListItem extends PrRef {
-  title: string; author: string; isDraft: boolean; updatedAt: string; state: string
+  title: string; headRef: string; headSha: string; author: string; isDraft: boolean; updatedAt: string; state: string
   additions: number; deletions: number; changedFiles: number
   reviewDecision: string | null; checks: string | null; comments: number
 }
@@ -18,6 +34,8 @@ export interface PrListItem extends PrRef {
 export interface ChangedFile {
   path: string; oldPath: string; status: 'added' | 'removed' | 'modified' | 'renamed' | 'copied' | 'changed' | 'unchanged'
   additions: number; deletions: number; patch: string | null; viewed: boolean
+  /** Solo en archivos del disco: cambia cuando se edita el archivo. */
+  version?: string
 }
 
 export interface Author { kind: 'user' | 'agent'; name: string }
@@ -63,8 +81,8 @@ export interface RemoteThread {
 /** Foto de GitHub. La escribe únicamente la app. */
 export interface Snapshot extends PrListItem {
   id: string; url: string; body: string; viewer: string
-  baseRef: string; headRef: string; headOwner: string | null
-  baseSha: string; headSha: string; mergeBaseSha: string
+  baseRef: string; headOwner: string | null
+  baseSha: string; mergeBaseSha: string
   lastReviewedSha: string | null; hasRemotePendingReview: boolean
   files: ChangedFile[]; commits: Commit[]; timeline: TimelineItem[]; checkRuns: Check[]
   threads: RemoteThread[]
@@ -94,6 +112,11 @@ export interface Settings {
   /** auto: lo que responde un agente se publica solo. approve: espera un OK en la app. */
   agentReplies: 'auto' | 'approve'
   repos: string[]
+  /** Servidores de GitHub Enterprise, además de github.com. */
+  hosts: string[]
+  /** repoKey en minúsculas -> carpeta donde está clonado. */
+  checkouts: Record<string, string>
+  editor: 'idea' | 'vscode' | 'cursor'
   theme: 'system' | 'light' | 'dark'
 }
-export const defaultSettings: Settings = { agentReplies: 'auto', repos: [], theme: 'system' }
+export const defaultSettings: Settings = { agentReplies: 'auto', repos: [], hosts: [], checkouts: {}, editor: 'idea', theme: 'system' }

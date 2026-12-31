@@ -17,9 +17,10 @@ const bin = resolve('bin/cotejo')
 async function setup(t) {
   const gh = await startFakeGitHub({ files })
   t.after(gh.close)
+  process.env.COTEJO_API = gh.url
   const root = mkdtempSync(join(tmpdir(), 'cotejo-'))
   const store = new Store(root)
-  const syncer = new Syncer(store, () => new GitHub('x', gh.url))
+  const syncer = new Syncer(store, () => new GitHub('x'))
   await syncer.sync(pr)
   gh.db.log.length = 0
   const cli = (...a) => execFileSync(bin, ['--pr', 'acme/shop#7', ...a], { env: { ...process.env, COTEJO_HOME: root, COTEJO_AGENT: 'claude' }, encoding: 'utf8' })

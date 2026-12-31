@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { ReviewEvent } from '../core/github.ts'
-import { parsePrRef, prKey, type ChangedFile, type PrListItem, type PrRef, type Settings, type Side, type Thread } from '../core/types.ts'
-import type { AgentSetup, AppState, InboxGroup, PrView } from '../main/api.ts'
+import { DOTCOM, parsePrRef, parseRepoRef, prKey, repoKey, type ChangedFile, type PrListItem, type PrRef, type Settings, type Side, type Thread } from '../core/types.ts'
+import type { LocalChanges } from '../core/checkout.ts'
+import { WORKTREE, type AgentSetup, type AppState, type InboxGroup, type PrView, type WorktreeItem } from '../main/api.ts'
 import './app.css'
 import { ago, api, isMac, mod, onEvent } from './client.ts'
 import { DiffView, type DiffHandle, type DiffOptions } from './diff.tsx'
@@ -11,6 +12,7 @@ import { Editor, Markdown, ThreadView, type Run } from './threads.tsx'
 const n = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 const CHECK: Record<string, [string, string]> = { SUCCESS: ['✓', 'ok'], FAILURE: ['✕', 'bad'], ERROR: ['✕', 'bad'], PENDING: ['●', 'wait'], EXPECTED: ['●', 'wait'] }
+const EDITOR = { idea: 'IntelliJ', vscode: 'VS Code', cursor: 'Cursor' }
 const DECISION: Record<string, string> = { APPROVED: 'Aprobado', CHANGES_REQUESTED: 'Pidieron cambios', REVIEW_REQUIRED: 'Falta review' }
 
 function usePersisted<T>(key: string, initial: T): [T, (v: T) => void] {
@@ -35,15 +37,20 @@ function App() {
   useEffect(() => onEvent(e => { if (e.type === 'open') setPr(e.ref) }), [])
   useEffect(() => { if (toast) { const t = setTimeout(() => setToast(null), 8000); return () => clearTimeout(t) } }, [toast])
   const run: Run = useCallback(p => { p.catch(e => setToast(errText(e))) }, [])
+  const link = () => run(api.linkFolder().then(r => {
+    if (!r) return
+    setState(s => s && { ...s, settings: r.settings })
+    if (!r.found.length) setToast('No encontré repos de git con un remoto en esa carpeta')
+  }))
   if (!state) return <div className="empty">Conectando con GitHub…</div>
   const save = (patch: Partial<Settings>) => run(api.saveSettings(patch).then(settings => setState(s => s && { ...s, settings })))
   return (
     <>
-      {!state.viewer ? <Login state={state} onState={setState} />
-        : pr ? <Review key={prKey(pr)} pr={pr} dark={dark} run={run} onBack={() => { setPr(null); void api.leave() }} onAgent={() => setDialog('agent')} />
-        : <Inbox state={state} onOpen={setPr} onAgent={() => setDialog('agent')} onSettings={() => setDialog('settings')} />}
+      {!state.accounts.some(a => a.usable) ? <Login state={state} onState={setState} />
+        : pr ? <Review key={prKey(pr)} pr={pr} dark={dark} run={run} settings={state.settings} onLink={link} onBack={() => { setPr(null); void api.leave() }} onAgent={() => setDialog('agent')} />
+        : <Inbox state={state} run={run} onLink={link} onToast={setToast} onOpen={setPr} onAgent={() => setDialog('agent')} onSettings={() => setDialog('settings')} />}
       {dialog === 'agent' && <AgentDialog settings={state.settings} save={save} onClose={() => setDialog(null)} />}
-      {dialog === 'settings' && <SettingsDialog state={state} save={save} onState={setState} onClose={() => setDialog(null)} />}
+      {dialog === 'settings' && <SettingsDialog state={state} save={save} onLink={link} onState={setState} onClose={() => setDialog(null)} />}
       {toast && <div className="toast" role="alert">{toast}<button className="ghost" aria-label="Cerrar" onClick={() => setToast(null)}>✕</button></div>}
     </>
   )
@@ -55,26 +62,49 @@ function Dialog({ title, onClose, children }: { title: string; onClose: () => vo
   return <dialog ref={ref} onClose={onClose} onMouseDown={e => { if (e.target === ref.current) onClose() }}><div className="dialog"><h2>{title}</h2>{children}</div></dialog>
 }
 
-function Login({ state, onState }: { state: AppState; onState: (s: AppState) => void }) {
+function ConnectForm({ onState, initialHost = '', autoFocus }: { onState: (s: AppState) => void; initialHost?: string; autoFocus?: boolean }) {
+  const [host, setHost] = useState(initialHost)
   const [token, setToken] = useState('')
-  const [error, setError] = useState(state.authError)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
   return (
-    <div className="login"><div className="drag" /><form onSubmit={e => { e.preventDefault(); api.login(token).then(onState, x => setError(errText(x))) }}>
-      <h1>Cotejo</h1>
-      <p>Si tenés la CLI de GitHub, corré <code>gh auth login</code> y volvé a probar. Si no, pegá un token con permiso <code>repo</code>.</p>
-      <input type="password" aria-label="Token de GitHub" placeholder="ghp_… o github_pat_…" value={token} onChange={e => setToken(e.target.value)} />
+    <form onSubmit={e => {
+      e.preventDefault(); setBusy(true); setError('')
+      api.login(host, token).then(s => { setToken(''); setHost(''); onState(s) }, x => setError(errText(x))).finally(() => setBusy(false))
+    }}>
+      <label className="field">Servidor<input autoFocus={autoFocus} placeholder={`${DOTCOM}, o github.miempresa.com`} value={host} onChange={e => setHost(e.target.value)} /></label>
+      <label className="field">Token con permiso <code>repo</code> (vacío usa tu sesión de <code>gh</code>)<input type="password" placeholder="ghp_… o github_pat_…" value={token} onChange={e => setToken(e.target.value)} /></label>
       {error && <div className="error">{error}</div>}
-      <div className="row"><button className="primary" disabled={!token.trim()}>Conectar</button>
-        <button type="button" onClick={() => api.state().then(s => { onState(s); setError(s.authError ?? (s.viewer ? null : 'No encontré una sesión de gh')) })}>Usar la sesión de gh</button></div>
-    </form></div>
+      <div className="row"><button className="primary" disabled={busy}>{busy ? 'Conectando…' : 'Conectar'}</button></div>
+    </form>
+  )
+}
+function Login({ state, onState }: { state: AppState; onState: (s: AppState) => void }) {
+  const errors = state.accounts.filter(a => a.error)
+  return (
+    <div className="login"><div className="drag" /><div>
+      <h1>Cotejo</h1>
+      <p>Conectate a github.com o al GitHub Enterprise de tu empresa.</p>
+      {errors.map(a => <div className="error" key={a.host ?? ''}>{a.host ?? DOTCOM}: {a.error}</div>)}
+      <ConnectForm autoFocus onState={onState} />
+    </div></div>
   )
 }
 
-function Inbox({ state, onOpen, onAgent, onSettings }: { state: AppState; onOpen: (r: PrRef) => void; onAgent: () => void; onSettings: () => void }) {
+function Inbox({ state, run, onOpen, onAgent, onSettings, onLink, onToast }: { state: AppState; run: Run; onLink: () => void; onToast: (s: string) => void; onOpen: (r: PrRef) => void; onAgent: () => void; onSettings: () => void }) {
   const [groups, setGroups] = useState<InboxGroup[] | null>(null)
   const [q, setQ] = useState('')
-  const load = useCallback(() => { void api.inbox().then(setGroups) }, [])
-  useEffect(() => { load(); const t = setInterval(load, 120_000); return () => clearInterval(t) }, [load, state.settings.repos])
+  const [trees, setTrees] = useState<WorktreeItem[] | null>(null)
+  const linked = Object.keys(state.settings.checkouts).length > 0
+  const load = useCallback(() => {
+    void api.worktrees().then(setTrees)
+    void api.inbox().then(g => { setGroups(g); void api.worktrees().then(setTrees) }) // ahora sí con sus PRs
+  }, [])
+  const openTree = (w: WorktreeItem) => {
+    if (w.pr) return onOpen(w.pr)
+    if (w.branch) run(api.findPr(w.repos, w.branch).then(p => p ? onOpen(p) : onToast(`Todavía no hay un PR para ${w.branch}`)))
+  }
+  useEffect(() => { load(); const t = setInterval(load, 120_000); return () => clearInterval(t) }, [load, state.settings.repos, state.settings.checkouts, state.accounts])
   const direct = parsePrRef(q)
   const match = (p: PrListItem) => !q || `${prKey(p)} ${p.title} ${p.author}`.toLowerCase().includes(q.toLowerCase())
   return (
@@ -100,6 +130,15 @@ function Inbox({ state, onOpen, onAgent, onSettings }: { state: AppState; onOpen
               </button>
             })}</section>
         })}
+        <section><h3>Worktrees locales {trees && <span className="dim">{trees.length}</span>}</h3>
+          {!linked ? <div className="none dim">Vinculá la carpeta donde tenés tus repos para ver los worktrees y leer el código desde tu disco. <button onClick={onLink}>Elegir carpeta…</button></div>
+            : trees?.filter(w => !q || `${w.repos.join(' ')} ${w.branch} ${w.dir}`.toLowerCase().includes(q.toLowerCase())).map(w => <div className="pr-row wt" key={w.dir}>
+              <button className="title" disabled={!w.branch} title={w.pr ? `Abrir ${prKey(w.pr)}` : 'Buscar el PR de este branch'} onClick={() => openTree(w)}>
+                {w.branch ?? `HEAD suelto en ${w.head.slice(0, 7)}`}{w.main && <span className="tag">principal</span>}{w.dirty > 0 && <span className="tag wait">{n(w.dirty, 'archivo', 'archivos')} sin commitear</span>}{w.pr && <span className="tag">#{w.pr.number} {w.pr.title}</span>}
+                <small>{w.repos[0]} · {w.message} · {ago(w.date)}</small><small className="mono">{w.dir}</small></button>
+              <button onClick={() => run(api.openInEditor({ dir: w.dir }))}>Abrir en {EDITOR[state.settings.editor]}</button>
+            </div>)}
+        </section>
       </main>
     </div>
   )
@@ -127,9 +166,9 @@ function buildTree(files: ChangedFile[]): TreeNode[] {
 }
 const leaves = (nodes: TreeNode[]): ChangedFile[] => nodes.flatMap(n => n.file ? [n.file] : leaves(n.children))
 
-type Scope = { kind: 'all' } | { kind: 'since' } | { kind: 'commit'; sha: string }
+type Scope = { kind: 'all' } | { kind: 'since' } | { kind: 'commit'; sha: string } | { kind: 'local'; dir: string }
 
-function Review({ pr, dark, run, onBack, onAgent }: { pr: PrRef; dark: boolean; run: Run; onBack: () => void; onAgent: () => void }) {
+function Review({ pr, dark, run, settings, onLink, onBack, onAgent }: { pr: PrRef; dark: boolean; run: Run; settings: Settings; onLink: () => void; onBack: () => void; onAgent: () => void }) {
   const [view, setView] = useState<PrView | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [tab, setTab] = useState<'files' | 'threads'>('files')
@@ -163,21 +202,40 @@ function Review({ pr, dark, run, onBack, onAgent }: { pr: PrRef; dark: boolean; 
   useEffect(() => { if (s && !pinned) setPinned({ head: s.headSha, base: s.mergeBaseSha }) }, [s, pinned])
   const stale = !!s && !!pinned && s.headSha !== pinned.head
 
+  // Lo que hay en el disco cambia mientras el agente trabaja: se vuelve a mirar cada pocos segundos.
+  const [local, setLocal] = useState<LocalChanges[] | null>(null)
+  const hasSnapshot = !!s
+  useEffect(() => {
+    if (!hasSnapshot) return
+    let live = true, timer: ReturnType<typeof setTimeout>
+    const poll = async () => {
+      if (!document.hidden) {
+        const next = await api.local(pr).catch(() => null)
+        if (live) setLocal(old => JSON.stringify(old) === JSON.stringify(next) ? old : next)
+      }
+      if (live) timer = setTimeout(poll, 4000)
+    }
+    void poll()
+    return () => { live = false; clearTimeout(timer) }
+  }, [pr, hasSnapshot, settings.checkouts])
+  const worktree = scope.kind === 'local' ? local?.find(l => l.dir === scope.dir) : undefined
+
   const commit = scope.kind === 'commit' ? s?.commits.find(c => c.sha === scope.sha) : undefined
   const range = !s || !pinned ? null
+    : worktree ? { base: worktree.base, head: WORKTREE + worktree.dir }
     : scope.kind === 'since' && s.lastReviewedSha ? { base: s.lastReviewedSha, head: pinned.head }
     : commit?.parent ? { base: commit.parent, head: commit.sha } : { base: pinned.base, head: pinned.head }
   const rangeKey = range ? `${range.base}..${range.head}` : ''
   useEffect(() => {
-    if (!range || scope.kind === 'all') return
+    if (!range || scope.kind === 'all' || scope.kind === 'local') return
     let live = true
     api.range(pr, range.base, range.head).then(files => live && setRanged({ key: rangeKey, files }), e => live && setError(errText(e)))
     return () => { live = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rangeKey, scope.kind])
 
-  const allFiles = useMemo(() => (scope.kind === 'all' ? s?.files ?? [] : ranged?.key === rangeKey ? ranged.files : [])
-    .map(f => ({ ...f, viewed: viewedNow[f.path] ?? f.viewed })), [s, scope.kind, ranged, rangeKey, viewedNow])
+  const allFiles = useMemo(() => (scope.kind === 'all' ? s?.files ?? [] : scope.kind === 'local' ? worktree?.files ?? [] : ranged?.key === rangeKey ? ranged.files : [])
+    .map(f => ({ ...f, viewed: viewedNow[f.path] ?? f.viewed })), [s, scope.kind, worktree, ranged, rangeKey, viewedNow])
   const tree = useMemo(() => buildTree(allFiles.filter(f => f.path.toLowerCase().includes(filter.toLowerCase()))), [allFiles, filter])
   const files = useMemo(() => leaves(tree), [tree])
   const file = allFiles.find(f => f.path === path)
@@ -186,7 +244,7 @@ function Review({ pr, dark, run, onBack, onAgent }: { pr: PrRef; dark: boolean; 
   const drafts = threads.filter(t => t.visibility === 'draft')
   const viewedCount = allFiles.filter(f => f.viewed).length
   // Los números de línea de un thread son los del head del PR (o de la base, del lado izquierdo).
-  const sides: Side[] = useMemo(() => scope.kind === 'commit' || stale ? [] : scope.kind === 'since' ? ['RIGHT'] : ['LEFT', 'RIGHT'], [scope.kind, stale])
+  const sides: Side[] = useMemo(() => scope.kind === 'commit' || scope.kind === 'local' || stale ? [] : scope.kind === 'since' ? ['RIGHT'] : ['LEFT', 'RIGHT'], [scope.kind, stale])
   const fileThreads = useMemo(() => threads.filter(t => t.path === path), [view, path])
 
   const select = (p: string | null, at: 'first' | 'last' | Thread = 'first') => { setStartAt(at); setPath(p) }
@@ -204,6 +262,7 @@ function Review({ pr, dark, run, onBack, onAgent }: { pr: PrRef; dark: boolean; 
     setViewedNow(v => ({ ...v, [f.path]: viewed }))
     run(api.setViewed(pr, f.path, viewed).then(() => api.cached(pr)).then(v => v && setView(v)).finally(() => setViewedNow(({ [f.path]: _, ...rest }) => rest)))
   }
+  const openEditor = () => { if (file) run(api.openInEditor({ ref: pr, dir: worktree?.dir, path: file.path, line: diff.current?.line() })) }
   const lastThread = useRef<string | null>(null)
 
   const keys = useRef<(e: KeyboardEvent) => void>(() => {})
@@ -220,7 +279,8 @@ function Review({ pr, dark, run, onBack, onAgent }: { pr: PrRef; dark: boolean; 
     if (e.metaKey || e.ctrlKey || e.altKey || typing) return
     const act: Record<string, () => void> = {
       ']': () => move(1), '[': () => move(-1), c: () => diff.current?.comment(),
-      v: () => { if (file) { setViewed(file, !file.viewed); if (!file.viewed) move(1) } },
+      o: openEditor,
+      v: () => { if (file && scope.kind !== 'local') { setViewed(file, !file.viewed); if (!file.viewed) move(1) } },
       n: () => { const i = open.findIndex(t => t.id === lastThread.current), t = open[(i + 1) % open.length]; if (t) { lastThread.current = t.id; jump(t) } },
       u: () => setOptions({ ...options, sideBySide: !options.sideBySide }), w: () => setOptions({ ...options, ignoreWhitespace: !options.ignoreWhitespace }),
       '?': () => setHelp(true),
@@ -246,24 +306,27 @@ function Review({ pr, dark, run, onBack, onAgent }: { pr: PrRef; dark: boolean; 
       <div className="body">
         <aside>
           <div className="tabs" role="tablist">
-            <button role="tab" aria-selected={tab === 'files'} onClick={() => setTab('files')}>Archivos <span className="dim">{viewedCount}/{allFiles.length}</span></button>
+            <button role="tab" aria-selected={tab === 'files'} onClick={() => setTab('files')}>Archivos <span className="dim">{scope.kind === 'local' ? allFiles.length : `${viewedCount}/${allFiles.length}`}</span></button>
             <button role="tab" aria-selected={tab === 'threads'} onClick={() => setTab('threads')}>Comentarios <span className="dim">{open.length}</span></button>
           </div>
           {tab === 'files' ? <>
             <div className="pad">
-              <select aria-label="Qué cambios ver" value={scope.kind === 'commit' ? scope.sha : scope.kind} onChange={e => { const v = e.target.value; setPath(null); setScope(v === 'all' || v === 'since' ? { kind: v } : { kind: 'commit', sha: v }) }}>
+              <select aria-label="Qué cambios ver" value={scope.kind === 'commit' ? scope.sha : scope.kind === 'local' ? WORKTREE + scope.dir : scope.kind} onChange={e => { const v = e.target.value; setPath(null); setScope(v === 'all' || v === 'since' ? { kind: v } : v.startsWith(WORKTREE) ? { kind: 'local', dir: v.slice(WORKTREE.length) } : { kind: 'commit', sha: v }) }}>
                 <option value="all">Todos los cambios</option>
                 <option value="since" disabled={!s.lastReviewedSha || s.lastReviewedSha === pinned?.head}>Desde tu último review{s.lastReviewedSha === pinned?.head ? ' (nada nuevo)' : ''}</option>
+                {!!local?.length && <optgroup label="En tu disco, sin pushear">{local.map(l => <option key={l.dir} value={WORKTREE + l.dir}>{l.branch ?? 'HEAD suelto'} ({n(l.files.length, 'archivo', 'archivos')}) · {l.dir.split('/').at(-1)}</option>)}</optgroup>}
                 <optgroup label="Un commit">{s.commits.filter(c => c.parent).toReversed().map(c => <option key={c.sha} value={c.sha}>{c.sha.slice(0, 7)} {c.message}</option>)}</optgroup>
               </select>
+              {hasSnapshot && local === null && !settings.checkouts[repoKey(pr).toLowerCase()] && <button onClick={onLink}>Vincular tu repo local…</button>}
               <input ref={search} aria-label="Filtrar archivos" placeholder={`Filtrar archivos (${mod}P)`} value={filter} onChange={e => setFilter(e.target.value)}
                 onKeyDown={e => { if (e.key === 'Enter' && files[0]) select(files[0].path); if (e.key === 'Escape') { setFilter(''); e.currentTarget.blur() } }} />
-              <div className="progress" title={`${viewedCount} de ${allFiles.length} vistos`}><i style={{ width: `${allFiles.length ? viewedCount / allFiles.length * 100 : 0}%` }} /></div>
+              {scope.kind !== 'local' && <div className="progress" title={`${viewedCount} de ${allFiles.length} vistos`}><i style={{ width: `${allFiles.length ? viewedCount / allFiles.length * 100 : 0}%` }} /></div>}
             </div>
             <div className="tree">
               <button className={`node overview ${path === null ? 'sel' : ''}`} onClick={() => select(null)}>Resumen del PR</button>
-              {scope.kind !== 'all' && ranged?.key !== rangeKey && <div className="dim none">Comparando…</div>}
-              <Tree nodes={tree} depth={0} selected={path} threads={open} onSelect={p => select(p)} onViewed={setViewed} />
+              {scope.kind !== 'all' && scope.kind !== 'local' && ranged?.key !== rangeKey && <div className="dim none">Comparando…</div>}
+              {scope.kind === 'local' && !allFiles.length && <div className="dim none">No hay cambios sin pushear acá.</div>}
+              <Tree readOnly={scope.kind === 'local'} nodes={tree} depth={0} selected={path} threads={open} onSelect={p => select(p)} onViewed={setViewed} />
             </div>
           </> : <div className="tree">
             {!threads.length && <div className="dim none">Todavía no hay comentarios. Pasá el mouse por el margen del diff, o apretá C.</div>}
@@ -281,31 +344,32 @@ function Review({ pr, dark, run, onBack, onAgent }: { pr: PrRef; dark: boolean; 
               <span className="path" title={file.path}>{file.oldPath !== file.path && <span className="dim">{file.oldPath} → </span>}{file.path}</span>
               <span><i className="add">+{file.additions}</i> <i className="del">−{file.deletions}</i></span>
               <span className="end seg">{toggle('sideBySide', 'Lado a lado', 'Lado a lado o unificado (U)')}{toggle('collapse', 'Colapsar', 'Esconder lo que no cambió')}{toggle('ignoreWhitespace', 'Ignorar espacios', 'Ignorar cambios de espacios (W)')}{toggle('wrap', 'Wrap', 'Cortar líneas largas')}</span>
-              <label title="Marca y pasa al siguiente (V)"><input type="checkbox" checked={file.viewed} onChange={e => setViewed(file, e.target.checked)} /> Visto</label>
+              {settings.checkouts[repoKey(pr).toLowerCase()] && <button title={`Abrir en ${EDITOR[settings.editor]} (O)`} onClick={openEditor}>{EDITOR[settings.editor]}</button>}
+              {scope.kind !== 'local' && <label title="Marca y pasa al siguiente (V)"><input type="checkbox" checked={file.viewed} onChange={e => setViewed(file, e.target.checked)} /> Visto</label>}
             </div>
             <DiffView ref={diff} pr={pr} file={file} prFile={s.files.find(f => f.path === file.path)} base={range.base} head={range.head} commentSides={sides} threads={fileThreads} options={options} dark={dark} startAt={startAt} run={run} />
           </> : <Overview view={view} pr={pr} run={run} onStart={() => move(1)} />}
         </main>
       </div>
-      {submitting && <SubmitDialog drafts={drafts} own={s.author === s.viewer} viewed={viewedCount} total={allFiles.length} onClose={() => setSubmitting(false)}
+      {submitting && <SubmitDialog drafts={drafts} own={s.author === s.viewer} viewed={s.files.filter(f => viewedNow[f.path] ?? f.viewed).length} total={s.files.length} onClose={() => setSubmitting(false)}
         submit={(event, body) => api.submitReview(pr, event, body, pinned!.head)} />}
       {help && <Dialog title="Atajos" onClose={() => setHelp(false)}><dl className="keys">{([['F7 / ⇧F7', 'Cambio siguiente / anterior (pasa de archivo al llegar al final)'], ['] / [', 'Archivo siguiente / anterior'], ['C', 'Comentar la línea o la selección'],
-        ['N', 'Próximo comentario abierto'], ['V', 'Marcar visto y seguir'], ['U', 'Lado a lado / unificado'], ['W', 'Ignorar espacios'], [`${mod}P`, 'Buscar archivo'], [`${mod}↵`, 'Agregar al review'], [`${mod}⇧↵`, 'Comentar solo para el agente']] as const)
+        ['N', 'Próximo comentario abierto'], ['V', 'Marcar visto y seguir'], ['U', 'Lado a lado / unificado'], ['W', 'Ignorar espacios'], ['O', 'Abrir en el editor, en esa línea'], [`${mod}P`, 'Buscar archivo'], [`${mod}↵`, 'Agregar al review'], [`${mod}⇧↵`, 'Comentar solo para el agente']] as const)
         .map(([k, d]) => <div key={k}><dt><kbd>{k}</kbd></dt><dd>{d}</dd></div>)}</dl></Dialog>}
     </div>
   )
 }
 
-function Tree({ nodes, depth, selected, threads, onSelect, onViewed }: { nodes: TreeNode[]; depth: number; selected: string | null; threads: Thread[]; onSelect: (p: string) => void; onViewed: (f: ChangedFile, v: boolean) => void }) {
+function Tree({ readOnly, nodes, depth, selected, threads, onSelect, onViewed }: { readOnly: boolean; nodes: TreeNode[]; depth: number; selected: string | null; threads: Thread[]; onSelect: (p: string) => void; onViewed: (f: ChangedFile, v: boolean) => void }) {
   const [closed, setClosed] = useState<Record<string, boolean>>({})
   return nodes.map(n => {
     const pad = { paddingLeft: 10 + depth * 14 }
     if (!n.file) return <div key={n.path}>
       <button className="node dir" style={pad} aria-expanded={!closed[n.path]} onClick={() => setClosed({ ...closed, [n.path]: !closed[n.path] })}>{closed[n.path] ? '▸' : '▾'} {n.name}</button>
-      {!closed[n.path] && <Tree nodes={n.children} depth={depth + 1} selected={selected} threads={threads} onSelect={onSelect} onViewed={onViewed} />}</div>
+      {!closed[n.path] && <Tree readOnly={readOnly} nodes={n.children} depth={depth + 1} selected={selected} threads={threads} onSelect={onSelect} onViewed={onViewed} />}</div>
     const f = n.file, count = threads.filter(t => t.path === f.path).length
     return <div key={n.path} className={`node file ${f.status} ${selected === f.path ? 'sel' : ''} ${f.viewed ? 'viewed' : ''}`} style={pad} ref={el => { if (selected === f.path) el?.scrollIntoView({ block: 'nearest' }) }}>
-      <input type="checkbox" aria-label={`Visto: ${f.path}`} checked={f.viewed} onChange={e => onViewed(f, e.target.checked)} />
+      {!readOnly && <input type="checkbox" aria-label={`Visto: ${f.path}`} checked={f.viewed} onChange={e => onViewed(f, e.target.checked)} />}
       <button title={f.path} onClick={() => onSelect(f.path)}>{n.name}</button>
       {count > 0 && <span className="count">{count}</span>}
     </div>
@@ -369,16 +433,23 @@ function AgentDialog({ settings, save, onClose }: { settings: Settings; save: (p
   )
 }
 
-function SettingsDialog({ state, save, onState, onClose }: { state: AppState; save: (p: Partial<Settings>) => void; onState: (s: AppState) => void; onClose: () => void }) {
+function SettingsDialog({ state, save, onLink, onState, onClose }: { state: AppState; onLink: () => void; save: (p: Partial<Settings>) => void; onState: (s: AppState) => void; onClose: () => void }) {
   const [repos, setRepos] = useState(state.settings.repos.join('\n'))
   const list = repos.split(/\s+/).filter(Boolean)
-  const bad = list.filter(r => !/^[\w.-]+\/[\w.-]+$/.test(r))
+  const bad = list.filter(r => !parseRepoRef(r))
   return (
     <Dialog title="Ajustes" onClose={onClose}>
-      <label className="field">Repos para seguir (owner/repo, uno por línea)<textarea rows={4} value={repos} onChange={e => setRepos(e.target.value)} /></label>
+      <label className="field">Repos para seguir (owner/repo, o servidor/owner/repo; uno por línea)<textarea rows={4} value={repos} onChange={e => setRepos(e.target.value)} /></label>
       {bad.length > 0 && <div className="error">Formato inválido: {bad.join(', ')}</div>}
       <label className="field">Tema<select value={state.settings.theme} onChange={e => save({ theme: e.target.value as Settings['theme'] })}><option value="system">El del sistema</option><option value="light">Claro</option><option value="dark">Oscuro</option></select></label>
-      <p className="dim">Conectado como {state.viewer} ({{ env: 'COTEJO_TOKEN', saved: 'token guardado en el Keychain', gh: 'sesión de gh' }[state.tokenSource!]}). {state.tokenSource === 'saved' && <button className="link" onClick={() => void api.logout().then(onState)}>Olvidar token</button>}</p>
+      <label className="field">Editor<select value={state.settings.editor} onChange={e => save({ editor: e.target.value as Settings['editor'] })}>{Object.entries(EDITOR).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+      <h3>Repos en tu disco</h3>
+      {Object.entries(state.settings.checkouts).map(([key, dir]) => <div className="line" key={key}><span>{key}<small className="mono">{dir}</small></span><button className="link end" onClick={() => save({ checkouts: Object.fromEntries(Object.entries(state.settings.checkouts).filter(([k]) => k !== key)) })}>Desvincular</button></div>)}
+      <button onClick={onLink}>Elegir carpeta…</button>
+      <h3>Cuentas</h3>
+      {state.accounts.filter(a => a.source || a.host).map(a => <div className="line" key={a.host ?? ''}><span>{a.host ?? DOTCOM}<small>{a.viewer ? `${a.viewer} · ${{ env: 'COTEJO_TOKEN', saved: 'token en el Keychain', gh: 'sesión de gh' }[a.source!]}` : a.error ?? 'Sin conectar'}</small></span>
+        {(a.source === 'saved' || state.settings.hosts.includes(a.host ?? '')) && <button className="link end" onClick={() => void api.logout(a.host).then(onState)}>Quitar</button>}</div>)}
+      <details><summary>Agregar un servidor o cambiar un token</summary><ConnectForm onState={onState} /></details>
       <div className="row"><button className="primary" disabled={bad.length > 0} onClick={() => { save({ repos: list }); onClose() }}>Guardar</button><button onClick={onClose}>Cancelar</button></div>
     </Dialog>
   )

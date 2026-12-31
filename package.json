@@ -13,7 +13,7 @@
     "build": "node scripts/build.mjs",
     "start": "npm run build && electron .",
     "typecheck": "tsc --noEmit",
-    "test": "npm run build && node --test \"test/*.test.mjs\"",
+    "test": "npm run build && GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_COUNT=0 node --test \"test/*.test.mjs\"",
     "demo": "npm run build && node scripts/demo.mjs",
     "dist": "npm run build && electron-builder --mac"
   },

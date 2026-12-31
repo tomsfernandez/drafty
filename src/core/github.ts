@@ -1,4 +1,4 @@
-import type { ChangedFile, Check, PrListItem, PrRef, RemoteThread, Side, Snapshot } from './types.ts'
+import { prKey, type ChangedFile, type Check, type PrListItem, type PrRef, type RepoRef, type RemoteThread, type Side, type Snapshot } from './types.ts'
 
 /** notSent: seguro que GitHub no lo procesó, así que se puede reintentar sin duplicar. */
 export class GitHubError extends Error {
@@ -11,12 +11,12 @@ export class GitHubError extends Error {
   }
 }
 const NEVER_LEFT = new Set(['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ENETUNREACH', 'EHOSTUNREACH', 'UND_ERR_CONNECT_TIMEOUT',
-  'ERR_INTERNET_DISCONNECTED', 'ERR_NAME_NOT_RESOLVED', 'ERR_CONNECTION_REFUSED'])
+  'ERR_INTERNET_DISCONNECTED', 'ERR_NAME_NOT_RESOLVED', 'ERR_CONNECTION_REFUSED', 'ERR_ADDRESS_UNREACHABLE', 'ERR_CERT_AUTHORITY_INVALID', 'SELF_SIGNED_CERT_IN_CHAIN', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'UNABLE_TO_GET_ISSUER_CERT_LOCALLY'])
 
 export const queries = {
   viewer: `query { viewer { login } }`,
   search: `query($q: String!) { search(type: ISSUE, query: $q, first: 50) { nodes { ... on PullRequest {
-    number title isDraft state updatedAt additions deletions changedFiles reviewDecision totalCommentsCount
+    number title headRefName headRefOid isDraft state updatedAt additions deletions changedFiles reviewDecision totalCommentsCount
     author { login } repository { name owner { login } }
     commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } } }`,
   pr: `query($owner: String!, $repo: String!, $number: Int!) { viewer { login }
@@ -50,17 +50,33 @@ const enc = (path: string) => path.split('/').map(encodeURIComponent).join('/')
 
 export interface ReviewThreadInput { path: string; side: Side; line: number; startLine?: number; startSide?: Side; body: string }
 export type ReviewEvent = 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES'
+/** Los overrides son para tests y demo: COTEJO_API, y COTEJO_ENDPOINTS como {"host": "http://…"}. */
+function endpoints(host?: string): [string, string] {
+  if (!host) { const api = process.env.COTEJO_API || 'https://api.github.com'; return [api, `${api}/graphql`] }
+  const base = (JSON.parse(process.env.COTEJO_ENDPOINTS || '{}') as Record<string, string>)[host] ?? `https://${host}`
+  return [`${base}/api/v3`, `${base}/api/graphql`]
+}
+
 /* eslint-disable @typescript-eslint/no-explicit-any -- respuestas JSON de GitHub, tipadas en el borde de cada método */
 
 export class GitHub {
+  readonly host: string | undefined
   private readonly token: string
-  private readonly api: string
-  constructor(token: string, api = process.env.COTEJO_API || 'https://api.github.com') { this.token = token; this.api = api }
+  private readonly restUrl: string
+  private readonly graphqlUrl: string
+  private readonly fetch: typeof fetch
+  /** `fetchImpl`: la app pasa el de Chromium, que usa los certificados y el proxy del sistema. */
+  constructor(token: string, host?: string, fetchImpl: typeof fetch = fetch) {
+    this.token = token; this.host = host; this.fetch = fetchImpl
+    const [rest, graphql] = endpoints(host)
+    this.restUrl = rest; this.graphqlUrl = graphql
+  }
 
-  private async request(path: string, init: { method?: string; body?: string; accept?: string } = {}) {
+  private async request(url: string, init: { method?: string; body?: string; accept?: string } = {}) {
     let res: Response
     try {
-      res = await fetch(this.api + path, {
+      res = await this.fetch(url, {
+        credentials: 'omit',
         method: init.method ?? 'GET', body: init.body, signal: AbortSignal.timeout(30_000),
         headers: {
           authorization: `Bearer ${this.token}`, accept: init.accept ?? 'application/vnd.github+json',
@@ -68,8 +84,8 @@ export class GitHub {
         },
       })
     } catch (e: any) {
-      const code = e?.cause?.code ?? ''
-      throw new GitHubError(`Sin conexión con GitHub (${code || e?.name || 'error'})`, { notSent: NEVER_LEFT.has(code) })
+      const code = e?.cause?.code ?? /net::(\w+)/.exec(e?.message)?.[1] ?? ''
+      throw new GitHubError(`Sin conexión con ${this.host ?? 'GitHub'} (${code || e?.name || 'error'})`, { notSent: NEVER_LEFT.has(code) })
     }
     if (!res.ok) {
       const text = await res.text().catch(() => '')
@@ -81,9 +97,9 @@ export class GitHub {
     }
     return res
   }
-  private rest = async (path: string) => (await this.request(path)).json() as Promise<any>
+  private rest = async (path: string) => (await this.request(this.restUrl + path)).json() as Promise<any>
   private async gql(query: string, variables: object = {}): Promise<any> {
-    const json: any = await (await this.request('/graphql', { method: 'POST', body: JSON.stringify({ query, variables }) })).json()
+    const json: any = await (await this.request(this.graphqlUrl, { method: 'POST', body: JSON.stringify({ query, variables }) })).json()
     if (json.errors?.length) {
       throw new GitHubError(json.errors.map((e: any) => e.message).join('; '), { notSent: json.errors.some((e: any) => e.type === 'RATE_LIMITED') })
     }
@@ -94,7 +110,7 @@ export class GitHub {
 
   async search(q: string): Promise<PrListItem[]> {
     const nodes: any[] = (await this.gql(queries.search, { q })).search.nodes
-    return nodes.filter(n => n?.number).map(n => listItem(n, n.repository.owner.login, n.repository.name))
+    return nodes.filter(n => n?.number).map(n => listItem(n, { host: this.host, owner: n.repository.owner.login, repo: n.repository.name }))
   }
 
   private async pages(query: string, id: string, field: string): Promise<any[]> {
@@ -139,7 +155,7 @@ export class GitHub {
 
   async content(r: PrRef, sha: string, path: string): Promise<string> {
     try {
-      const res = await this.request(`/repos/${r.owner}/${r.repo}/contents/${enc(path)}?ref=${sha}`, { accept: 'application/vnd.github.raw+json' })
+      const res = await this.request(`${this.restUrl}/repos/${r.owner}/${r.repo}/contents/${enc(path)}?ref=${sha}`, { accept: 'application/vnd.github.raw' })
       return await res.text()
     } catch (e) {
       if (e instanceof GitHubError && e.status === 404) return ''
@@ -150,7 +166,7 @@ export class GitHub {
   async pullRequest(r: PrRef, prev: Snapshot | null): Promise<Snapshot> {
     const data = await this.gql(queries.pr, { owner: r.owner, repo: r.repo, number: r.number })
     const p = data.repository?.pullRequest
-    if (!p) throw new GitHubError(`No encontré ${r.owner}/${r.repo}#${r.number}`)
+    if (!p) throw new GitHubError(`No encontré ${prKey(r)}`)
     const sameCode = prev?.headSha === p.headRefOid && prev?.baseSha === p.baseRefOid
     const [threads, viewed, files, mergeBaseSha] = await Promise.all([
       this.threads(p.id),
@@ -161,10 +177,10 @@ export class GitHub {
     const viewedPaths = new Set(viewed.filter(f => f.viewerViewedState === 'VIEWED').map(f => f.path))
     const rollup = p.commits.nodes[0]?.commit.statusCheckRollup
     return {
-      ...listItem(p, r.owner, r.repo),
+      ...listItem(p, r),
       id: p.id, url: p.url, body: p.body, viewer: data.viewer.login,
-      baseRef: p.baseRefName, headRef: p.headRefName, headOwner: p.headRepositoryOwner?.login ?? null,
-      baseSha: p.baseRefOid, headSha: p.headRefOid, mergeBaseSha,
+      baseRef: p.baseRefName, headOwner: p.headRepositoryOwner?.login ?? null,
+      baseSha: p.baseRefOid, mergeBaseSha,
       lastReviewedSha: p.viewerLatestReview && p.viewerLatestReview.state !== 'PENDING' ? p.viewerLatestReview.commit?.oid ?? null : null,
       hasRemotePendingReview: p.pending.nodes.some((n: any) => n.viewerDidAuthor),
       files: files.map(f => ({ ...f, viewed: viewedPaths.has(f.path) })),
@@ -192,8 +208,8 @@ export class GitHub {
   setViewed = (prId: string, path: string, viewed: boolean) => this.gql(viewed ? queries.markViewed : queries.unmarkViewed, { id: prId, path })
 }
 
-const listItem = (n: any, owner: string, repo: string): PrListItem => ({
-  owner, repo, number: n.number, title: n.title, author: n.author?.login ?? 'ghost', isDraft: n.isDraft, state: n.state,
+const listItem = (n: any, r: RepoRef): PrListItem => ({
+  ...(r.host ? { host: r.host } : {}), owner: r.owner, repo: r.repo, number: n.number, title: n.title, headRef: n.headRefName, headSha: n.headRefOid, author: n.author?.login ?? 'ghost', isDraft: n.isDraft, state: n.state,
   updatedAt: n.updatedAt, additions: n.additions, deletions: n.deletions, changedFiles: n.changedFiles,
   reviewDecision: n.reviewDecision, comments: n.totalCommentsCount ?? 0, checks: n.commits.nodes[0]?.commit.statusCheckRollup?.state ?? null,
 })
