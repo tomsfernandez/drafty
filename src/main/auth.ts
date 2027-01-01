@@ -18,9 +18,9 @@ export function ghHosts(): string[] {
   } catch { return [] }
 }
 
-/** Orden: COTEJO_TOKEN (solo github.com), el token guardado (cifrado con el Keychain), y si no la sesión de `gh`. */
+/** Orden: DRAFTY_TOKEN (solo github.com), el token guardado (cifrado con el Keychain), y si no la sesión de `gh`. */
 export async function findToken(dir: string, host?: string): Promise<{ token: string; source: TokenSource } | null> {
-  if (!host && process.env.COTEJO_TOKEN) return { token: process.env.COTEJO_TOKEN, source: 'env' }
+  if (!host && process.env.DRAFTY_TOKEN) return { token: process.env.DRAFTY_TOKEN, source: 'env' }
   const file = tokenFile(dir, host)
   if (existsSync(file)) {
     try { return { token: safeStorage.decryptString(readFileSync(file)), source: 'saved' } } catch { /* cambió el Keychain */ }

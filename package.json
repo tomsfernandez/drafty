@@ -1,13 +1,13 @@
 {
-  "name": "cotejo",
-  "productName": "Cotejo",
+  "name": "drafty",
+  "productName": "Drafty",
   "version": "0.1.0",
   "description": "Code review de PRs de GitHub en el escritorio, con un canal local para coding agents",
   "private": true,
   "license": "UNLICENSED",
   "main": "dist/main.js",
   "bin": {
-    "cotejo": "bin/cotejo"
+    "drafty": "bin/drafty"
   },
   "scripts": {
     "build": "node scripts/build.mjs",
@@ -38,8 +38,8 @@
   },
   "build": {
     "publish": null,
-    "appId": "dev.cotejo.app",
-    "productName": "Cotejo",
+    "appId": "dev.drafty.app",
+    "productName": "Drafty",
     "asar": false,
     "directories": {
       "output": "release",

@@ -83,7 +83,7 @@ function Login({ state, onState }: { state: AppState; onState: (s: AppState) => 
   const errors = state.accounts.filter(a => a.error)
   return (
     <div className="login"><div className="drag" /><div>
-      <h1>Cotejo</h1>
+      <h1>Drafty</h1>
       <p>Conectate a github.com o al GitHub Enterprise de tu empresa.</p>
       {errors.map(a => <div className="error" key={a.host ?? ''}>{a.host ?? DOTCOM}: {a.error}</div>)}
       <ConnectForm autoFocus onState={onState} />
@@ -425,7 +425,7 @@ function AgentDialog({ settings, save, onClose }: { settings: Settings; save: (p
     <Dialog title="Conectar un agente" onClose={onClose}>
       <p>El agente lee y responde tus comentarios desde el disco. No necesita token ni habla con GitHub: de eso se encarga la app.</p>
       {setup && <>{line('Claude Code', setup.claude)}{line('Codex', setup.codex)}{line('Otro cliente MCP', setup.json)}{line('CLI', setup.cli)}</>}
-      <p className="dim">Después, parado en el branch del PR: “respondé los comentarios de review en Cotejo”.</p>
+      <p className="dim">Después, parado en el branch del PR: “respondé los comentarios de review en Drafty”.</p>
       <label className="check-line"><input type="checkbox" checked={settings.agentReplies === 'approve'} onChange={e => save({ agentReplies: e.target.checked ? 'approve' : 'auto' })} />
         <span>Pedirme OK antes de publicar lo que responde un agente<small>Si está apagado, las respuestas en threads públicos salen solas a GitHub, con tu usuario y marcadas como de un agente.</small></span></label>
       <div className="row"><button className="primary" onClick={onClose}>Listo</button></div>
@@ -447,7 +447,7 @@ function SettingsDialog({ state, save, onLink, onState, onClose }: { state: AppS
       {Object.entries(state.settings.checkouts).map(([key, dir]) => <div className="line" key={key}><span>{key}<small className="mono">{dir}</small></span><button className="link end" onClick={() => save({ checkouts: Object.fromEntries(Object.entries(state.settings.checkouts).filter(([k]) => k !== key)) })}>Desvincular</button></div>)}
       <button onClick={onLink}>Elegir carpeta…</button>
       <h3>Cuentas</h3>
-      {state.accounts.filter(a => a.source || a.host).map(a => <div className="line" key={a.host ?? ''}><span>{a.host ?? DOTCOM}<small>{a.viewer ? `${a.viewer} · ${{ env: 'COTEJO_TOKEN', saved: 'token en el Keychain', gh: 'sesión de gh' }[a.source!]}` : a.error ?? 'Sin conectar'}</small></span>
+      {state.accounts.filter(a => a.source || a.host).map(a => <div className="line" key={a.host ?? ''}><span>{a.host ?? DOTCOM}<small>{a.viewer ? `${a.viewer} · ${{ env: 'DRAFTY_TOKEN', saved: 'token en el Keychain', gh: 'sesión de gh' }[a.source!]}` : a.error ?? 'Sin conectar'}</small></span>
         {(a.source === 'saved' || state.settings.hosts.includes(a.host ?? '')) && <button className="link end" onClick={() => void api.logout(a.host).then(onState)}>Quitar</button>}</div>)}
       <details><summary>Agregar un servidor o cambiar un token</summary><ConnectForm onState={onState} /></details>
       <div className="row"><button className="primary" disabled={bad.length > 0} onClick={() => { save({ repos: list }); onClose() }}>Guardar</button><button onClick={onClose}>Cancelar</button></div>

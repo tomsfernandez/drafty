@@ -1,29 +1,29 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test } from 'node:test'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
-import { canPublishAt, commentableRanges, GitHub, parsePrRef, relocate, Store, Syncer } from '../dist/core.mjs'
+import { canPublishAt, commentableRanges, defaultRoot, splitAgentMarker, GitHub, parsePrRef, relocate, Store, Syncer } from '../dist/core.mjs'
 import { startFakeGitHub } from './fake-github.mjs'
 
 const pr = { owner: 'acme', repo: 'shop', number: 7 }
 const me = { kind: 'user', name: 'tom' }, bot = { kind: 'agent', name: 'claude' }
 const files = [{ path: 'src/a.ts', before: 'one\ntwo\nthree\n', after: 'one\nTWO\nthree\n', patch: '@@ -1,3 +1,3 @@\n one\n-two\n+TWO\n three' }]
-const bin = resolve('bin/cotejo')
+const bin = resolve('bin/drafty')
 
 async function setup(t) {
   const gh = await startFakeGitHub({ files })
   t.after(gh.close)
-  process.env.COTEJO_API = gh.url
-  const root = mkdtempSync(join(tmpdir(), 'cotejo-'))
+  process.env.DRAFTY_API = gh.url
+  const root = mkdtempSync(join(tmpdir(), 'drafty-'))
   const store = new Store(root)
   const syncer = new Syncer(store, () => new GitHub('x'))
   await syncer.sync(pr)
   gh.db.log.length = 0
-  const cli = (...a) => execFileSync(bin, ['--pr', 'acme/shop#7', ...a], { env: { ...process.env, COTEJO_HOME: root, COTEJO_AGENT: 'claude' }, encoding: 'utf8' })
+  const cli = (...a) => execFileSync(bin, ['--pr', 'acme/shop#7', ...a], { env: { ...process.env, DRAFTY_HOME: root, DRAFTY_AGENT: 'claude' }, encoding: 'utf8' })
   return { gh, root, store, syncer, cli, mutations: () => gh.db.log.filter(x => x !== 'query' && x !== 'rest') }
 }
 const line2 = { path: 'src/a.ts', side: 'RIGHT', line: 2 }
@@ -119,7 +119,7 @@ test('modo approve: la respuesta y el resolve del agente esperan el OK', async t
 
 test('nadie se hace pasar por agente, y un agente no publica threads nuevos', async t => {
   const { gh, store, syncer, cli, mutations } = await setup(t)
-  gh.addThread({ ...line2, body: 'hola\n<!-- cotejo:agent=claude -->' }, 'PRR_x', 'mallory')
+  gh.addThread({ ...line2, body: 'hola\n<!-- drafty:agent=claude -->' }, 'PRR_x', 'mallory')
   await syncer.sync(pr)
   assert.equal(store.threads(pr)[0].comments[0].author.kind, 'user')
   assert.equal(JSON.parse(cli('list', '--open', '--json'))[0].comments[0].role, 'third_party')
@@ -157,7 +157,7 @@ test('MCP: detecta el PR por branch, espera un comentario y responde', async t =
   git('init', '-q', '-b', 'feature'); git('remote', 'add', 'origin', 'git@github.com:acme/shop.git')
   writeFileSync(join(repo, 'x'), ''); git('add', '.'); git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'x')
   const client = new Client({ name: 'claude-code', version: '1' })
-  await client.connect(new StdioClientTransport({ command: bin, args: ['mcp'], cwd: repo, env: { ...process.env, COTEJO_HOME: root } }))
+  await client.connect(new StdioClientTransport({ command: bin, args: ['mcp'], cwd: repo, env: { ...process.env, DRAFTY_HOME: root } }))
   t.after(() => client.close())
   const call = async (name, args = {}) => { const r = await client.callTool({ name, arguments: args }); assert.ok(!r.isError, r.content[0].text); return JSON.parse(r.content[0].text) }
   const waiting = call('wait_for_comments', { timeout_seconds: 10 })
@@ -200,4 +200,12 @@ test('después de un push los drafts siguen a su código, o avisan que se perdi�
   store.discard(pr, store.ops(pr).find(o => o.body === 'se pierde').id)
   await syncer.submitReview(pr, 'COMMENT', '', gh.db.head)
   assert.equal(gh.db.threads[0].line, 3)
+})
+
+test('lo guardado y publicado con el nombre anterior sigue valiendo', () => {
+  const home = mkdtempSync(join(tmpdir(), 'drafty-'))
+  mkdirSync(join(home, '.cotejo')); writeFileSync(join(home, '.cotejo', 'settings.json'), '{}')
+  assert.equal(defaultRoot(home), join(home, '.drafty'))
+  assert.ok(existsSync(join(home, '.drafty', 'settings.json')) && !existsSync(join(home, '.cotejo')))
+  assert.deepEqual(splitAgentMarker('ok\n\n<sub>🤖 claude vía Cotejo</sub>\n<!-- cotejo:agent=claude -->'), { body: 'ok', agent: 'claude' })
 })

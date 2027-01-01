@@ -5,19 +5,19 @@ import { cleanAgentName, Store } from '../core/store.ts'
 import { prKey } from '../core/types.ts'
 import { runMcp } from './mcp.ts'
 
-const HELP = `cotejo: comentarios de review para coding agents. Todo local, sin llamar a GitHub.
+const HELP = `drafty: comentarios de review para coding agents. Todo local, sin llamar a GitHub.
 
-  cotejo list [--open|--all]              threads que esperan respuesta (o abiertos, o todos)
-  cotejo show <thread>                    un thread con su código
-  cotejo reply <thread> <texto|->         responde ("-" lee de stdin)
-  cotejo resolve <thread>                 marca como resuelto
-  cotejo comment <archivo>:<línea> <texto>  propone un comentario nuevo (queda como draft para la persona)
-  cotejo wait [--timeout 600]             espera hasta que haya comentarios sin responder
-  cotejo prs                              PRs sincronizados
-  cotejo mcp                              servidor MCP por stdio
+  drafty list [--open|--all]              threads que esperan respuesta (o abiertos, o todos)
+  drafty show <thread>                    un thread con su código
+  drafty reply <thread> <texto|->         responde ("-" lee de stdin)
+  drafty resolve <thread>                 marca como resuelto
+  drafty comment <archivo>:<línea> <texto>  propone un comentario nuevo (queda como draft para la persona)
+  drafty wait [--timeout 600]             espera hasta que haya comentarios sin responder
+  drafty prs                              PRs sincronizados
+  drafty mcp                              servidor MCP por stdio
 
   --pr owner/repo#n   por defecto, el PR del branch actual
-  --as <nombre>       nombre del agente (o COTEJO_AGENT)
+  --as <nombre>       nombre del agente (o DRAFTY_AGENT)
   --json              salida JSON`
 
 function print(t: AgentThread) {
@@ -43,7 +43,7 @@ async function main() {
     return void console.log(v.json ? JSON.stringify(prs.map(p => ({ pr: prKey(p), title: p.title, branch: p.headRef, state: p.state }))) : prs.map(p => `${prKey(p)}  ${p.headRef}  ${p.title}`).join('\n'))
   }
   const pr = resolvePr(store, process.cwd(), v.pr)
-  const author = { kind: 'agent' as const, name: cleanAgentName(v.as ?? process.env.COTEJO_AGENT ?? 'agent') }
+  const author = { kind: 'agent' as const, name: cleanAgentName(v.as ?? process.env.DRAFTY_AGENT ?? 'agent') }
   const out = (threads: AgentThread[], empty: string) => {
     if (v.json) console.log(JSON.stringify(threads, null, 2))
     else if (!threads.length) console.log(empty)
@@ -69,7 +69,7 @@ async function main() {
     case 'resolve': store.resolve(pr, args[0], true, author); return void console.log('Listo.')
     case 'comment': {
       const m = args[0]?.match(/^(.+):(\d+)$/)
-      if (!m) throw new Error('Formato: cotejo comment src/archivo.ts:42 "texto"')
+      if (!m) throw new Error('Formato: drafty comment src/archivo.ts:42 "texto"')
       if (!store.snapshot(pr)!.files.some(f => f.path === m[1])) throw new Error(`${m[1]} no cambia en este PR`)
       return void console.log(store.addThread(pr, { path: m[1], side: 'RIGHT', line: Number(m[2]), body: text(args[1]), mode: 'draft' }, author))
     }

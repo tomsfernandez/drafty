@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import { Checkout, findCheckouts, GitHub, matchRemote, parsePrRef, parseRemotes, prKey, refFromPath, resolvePr, Store, Syncer } from '../dist/core.mjs'
 import { startFakeGitHub } from './fake-github.mjs'
 
-const tmp = () => realpathSync(mkdtempSync(join(tmpdir(), 'cotejo-')))
+const tmp = () => realpathSync(mkdtempSync(join(tmpdir(), 'drafty-')))
 const pr = { owner: 'acme', repo: 'shop', number: 7 }
 const g = (cwd, ...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'protocol.file.allow=always', ...a], { cwd, encoding: 'utf8' }).trim()
 const commit = (dir, files, msg) => {
@@ -54,14 +54,14 @@ test('refs con servidor propio', () => {
 test('GitHub Enterprise: mismo flujo, otro API, y no se mezcla con github.com', async t => {
   const gh = await startFakeGitHub({ files: [{ path: 'a.ts', before: 'one\n', after: 'two\n', patch: '@@ -1 +1 @@\n-one\n+two' }] })
   t.after(gh.close)
-  process.env.COTEJO_ENDPOINTS = JSON.stringify({ 'ghe.corp.com': gh.url }); t.after(() => delete process.env.COTEJO_ENDPOINTS)
+  process.env.DRAFTY_ENDPOINTS = JSON.stringify({ 'ghe.corp.com': gh.url }); t.after(() => delete process.env.DRAFTY_ENDPOINTS)
   const root = tmp(), store = new Store(root), ref = { host: 'ghe.corp.com', ...pr }
   const syncer = new Syncer(store, r => { assert.equal(r.host, 'ghe.corp.com'); return new GitHub('x', r.host) })
   await syncer.sync(ref)
   assert.ok(gh.db.paths.every(p => p.startsWith('/api/v3/')))
   assert.equal(store.snapshot(pr), null); assert.equal(store.listPrs()[0].host, 'ghe.corp.com')
   const id = store.addThread(ref, { path: 'a.ts', side: 'RIGHT', line: 1, body: 'hola', mode: 'now' }, { kind: 'user', name: 'tom' })
-  const cli = (...a) => execFileSync(resolve('bin/cotejo'), ['--pr', 'ghe.corp.com/acme/shop#7', ...a], { env: { ...process.env, COTEJO_HOME: root }, encoding: 'utf8' })
+  const cli = (...a) => execFileSync(resolve('bin/drafty'), ['--pr', 'ghe.corp.com/acme/shop#7', ...a], { env: { ...process.env, DRAFTY_HOME: root }, encoding: 'utf8' })
   cli('reply', id, 'listo')
   await syncer.sync(ref)
   assert.equal(gh.db.threads[0].list.length, 2)
@@ -130,7 +130,7 @@ test('con repo vinculado el código sale del disco y no del API', async t => {
   const store = new Store(tmp())
   let c = new Checkout(clone)
   const syncer = new Syncer(store, () => new GitHub('x', undefined), () => c)
-  process.env.COTEJO_API = gh.url; t.after(() => delete process.env.COTEJO_API)
+  process.env.DRAFTY_API = gh.url; t.after(() => delete process.env.DRAFTY_API)
   await syncer.sync(pr)
   gh.db.paths.length = 0
   assert.equal(await syncer.content(pr, head, 'a.ts'), 'one\nTWO\nthree\n')

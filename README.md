@@ -1,4 +1,4 @@
-# Cotejo
+# Drafty
 
 Code review de PRs de GitHub en una app de escritorio, con un canal local para que un coding agent lea y responda tus comentarios sin hablar con GitHub.
 
@@ -13,7 +13,7 @@ npm start       # la app con tu GitHub
 npm run dist    # .dmg y .zip en release/ (correlo en la Mac)
 ```
 
-El token sale de `COTEJO_TOKEN`, del que hayas guardado en la app (cifrado con el Keychain) o de tu sesión de `gh`, en ese orden.
+El token sale de `DRAFTY_TOKEN`, del que hayas guardado en la app (cifrado con el Keychain) o de tu sesión de `gh`, en ese orden.
 
 ### GitHub Enterprise Server (on-prem)
 
@@ -36,12 +36,12 @@ El build lleva firma ad-hoc: sirve para tu máquina. Para repartirlo hace falta 
 
 ## El agente
 
-En la app, **✦ Conectar agente** te da el comando listo para copiar. Después, parado en el branch del PR, le pedís que responda los comentarios de Cotejo. Sin MCP también anda:
+En la app, **✦ Conectar agente** te da el comando listo para copiar. Después, parado en el branch del PR, le pedís que responda los comentarios de Drafty. Sin MCP también anda:
 
 ```sh
-cotejo list                       # lo que espera respuesta, con el código alrededor
-cotejo reply t_1a2b3c4d "Listo"   # se guarda en disco; la app lo publica
-cotejo wait                       # se queda esperando el próximo comentario
+drafty list                       # lo que espera respuesta, con el código alrededor
+drafty reply t_1a2b3c4d "Listo"   # se guarda en disco; la app lo publica
+drafty wait                       # se queda esperando el próximo comentario
 ```
 
 | Tipo de comentario | Lo ve el agente | Sale a GitHub |
@@ -60,7 +60,7 @@ cotejo wait                       # se queda esperando el próximo comentario
 ```
  agente ── CLI / MCP ──┐
                        ▼
-                 ~/.cotejo  (archivos)
+                 ~/.drafty  (archivos)
                        ▲
  UI ── proceso principal ── sync ──► GitHub
 ```

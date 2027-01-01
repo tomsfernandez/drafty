@@ -13,8 +13,8 @@ self.MonacoEnvironment = { getWorker: () => new Worker('editor.worker.js') }
 const diffColors = (dark: boolean): monaco.editor.IColors => dark
   ? { 'scrollbarSlider.background': '#8a8d9433', 'editor.background': '#1e1f22', 'editorGutter.background': '#1e1f22', 'diffEditor.insertedLineBackground': '#2b5a3b55', 'diffEditor.insertedTextBackground': '#3d8f5a66', 'diffEditor.removedLineBackground': '#6b2f3355', 'diffEditor.removedTextBackground': '#a8434a66', 'diffEditor.unchangedRegionBackground': '#2b2d30' }
   : { 'scrollbarSlider.background': '#8a8d9433', 'editor.background': '#ffffff', 'diffEditor.insertedLineBackground': '#dcf3e2', 'diffEditor.insertedTextBackground': '#a9dfb8', 'diffEditor.removedLineBackground': '#fbe4e4', 'diffEditor.removedTextBackground': '#f3b7b7', 'diffEditor.unchangedRegionBackground': '#f2f3f5' }
-monaco.editor.defineTheme('cotejo-dark', { base: 'vs-dark', inherit: true, rules: [], colors: diffColors(true) })
-monaco.editor.defineTheme('cotejo-light', { base: 'vs', inherit: true, rules: [], colors: diffColors(false) })
+monaco.editor.defineTheme('drafty-dark', { base: 'vs-dark', inherit: true, rules: [], colors: diffColors(true) })
+monaco.editor.defineTheme('drafty-light', { base: 'vs', inherit: true, rules: [], colors: diffColors(false) })
 
 function languageOf(path: string) {
   const name = path.split('/').at(-1)!.toLowerCase()
@@ -93,7 +93,7 @@ export function DiffView({ pr, file, prFile, base, head, commentSides, threads, 
     return () => { subs.forEach(s => s.dispose()); const m = ed.getModel(); ed.dispose(); m?.original.dispose(); m?.modified.dispose(); editor.current = null }
   }, [openDraft])
 
-  useEffect(() => { monaco.editor.setTheme(dark ? 'cotejo-dark' : 'cotejo-light') }, [dark])
+  useEffect(() => { monaco.editor.setTheme(dark ? 'drafty-dark' : 'drafty-light') }, [dark])
 
   // Un thread fuera de los hunks quedaría escondido en una zona colapsada.
   const collapse = options.collapse && threads.every(t => t.line === null || t.resolved || canPublishAt(prFile, t.side, t.line, null))

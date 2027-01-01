@@ -17,13 +17,19 @@ import {
  *
  * Un archivo por acción y rename atómico: app, CLI y MCP escriben a la vez sin locks.
  */
-export const defaultRoot = () => process.env.COTEJO_HOME || join(homedir(), '.cotejo')
+export function defaultRoot(home = homedir()): string {
+  if (process.env.DRAFTY_HOME) return process.env.DRAFTY_HOME
+  const root = join(home, '.drafty'), old = join(home, '.cotejo') // el nombre anterior
+  if (!existsSync(root) && existsSync(old)) { try { renameSync(old, root) } catch { /* otro proceso ganó de mano */ } }
+  return root
+}
 
-const MARKER = /\n*<!-- cotejo:agent=([\w .-]{1,40}) -->\s*$/
+// La app se llamó Cotejo: los comentarios que ya se publicaron con esa marca siguen valiendo.
+const MARKER = /\n*<!-- (?:drafty|cotejo):agent=([\w .-]{1,40}) -->\s*$/
 const FOOTER = /\n*<sub>🤖 [^\n<]*<\/sub>\s*$/
 export const cleanAgentName = (s: string) => s.replace(/[^\w .-]/g, '').slice(0, 40).trim() || 'agent'
 export const withAgentMarker = (body: string, name: string) =>
-  `${body}\n\n<sub>🤖 ${name} vía Cotejo</sub>\n<!-- cotejo:agent=${name} -->`
+  `${body}\n\n<sub>🤖 ${name} vía Drafty</sub>\n<!-- drafty:agent=${name} -->`
 export function splitAgentMarker(body: string): { body: string; agent: string | null } {
   const m = body.match(MARKER)
   return m ? { body: body.replace(MARKER, '').replace(FOOTER, ''), agent: m[1] } : { body, agent: null }
@@ -227,7 +233,7 @@ export function renderReview(s: Snapshot, threads: Thread[]): string {
     `# ${prKey(s)}: ${s.title}`, '',
     `Branch \`${s.headRef}\` → \`${s.baseRef}\` · head \`${s.headSha.slice(0, 10)}\` · sync ${s.syncedAt}`, '',
     `${open.length} threads abiertos, ${open.filter(t => t.awaitsAgent).length} esperando respuesta.`,
-    'Para responder: `cotejo reply <thread> "texto"`. No hace falta llamar a GitHub.', '',
+    'Para responder: `drafty reply <thread> "texto"`. No hace falta llamar a GitHub.', '',
   ]
   for (const t of open) {
     out.push(`## ${t.id} · ${t.path}:${t.line ?? `${t.originalLine} (outdated)`}${t.awaitsAgent ? ' · PENDIENTE' : ''}`, '')

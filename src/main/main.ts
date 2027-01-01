@@ -212,11 +212,11 @@ const api: Api = {
   submitReview: async (ref, event, body, sha) => { await syncer.submitReview(ref, event, body, sha); emit({ type: 'pr', ref }) },
   setViewed: async (ref, path, viewed) => { await syncer.setViewed(ref, path, viewed) },
   agentSetup: async () => {
-    const cli = app.isPackaged ? join(process.resourcesPath, 'app', 'bin', 'cotejo') : join(app.getAppPath(), 'bin', 'cotejo')
+    const cli = app.isPackaged ? join(process.resourcesPath, 'app', 'bin', 'drafty') : join(app.getAppPath(), 'bin', 'drafty')
     const q = `'${cli.replace(/'/g, `'\\''`)}'`
     return {
-      cli: `ln -s ${q} /usr/local/bin/cotejo`, claude: `claude mcp add --scope user cotejo -- ${q} mcp`, codex: `codex mcp add cotejo -- ${q} mcp`,
-      json: JSON.stringify({ mcpServers: { cotejo: { command: cli, args: ['mcp'] } } }, null, 2), folder: join(store.root, 'prs'),
+      cli: `ln -s ${q} /usr/local/bin/drafty`, claude: `claude mcp add --scope user drafty -- ${q} mcp`, codex: `codex mcp add drafty -- ${q} mcp`,
+      json: JSON.stringify({ mcpServers: { drafty: { command: cli, args: ['mcp'] } } }, null, 2), folder: join(store.root, 'prs'),
     }
   },
   openExternal: async url => { if (/^https?:\/\//i.test(url)) await shell.openExternal(url) },
@@ -260,7 +260,7 @@ setInterval(() => {
 
 function createWindow() {
   win = new BrowserWindow({
-    width: 1480, height: 940, minWidth: 900, minHeight: 560, title: 'Cotejo',
+    width: 1480, height: 940, minWidth: 900, minHeight: 560, title: 'Drafty',
     titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 14 },
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#1e1f22' : '#ffffff',
     webPreferences: { preload: join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false },

@@ -4,7 +4,7 @@ Relevado en diciembre de 2026. La documentación de JetBrains no se pudo abrir c
 
 ## Lo que hace bueno al review de IntelliJ
 
-| Feature | Cotejo |
+| Feature | Drafty |
 |---|---|
 | Lista de PRs con filtros | Grupos fijos, repos seguidos y filtro por texto. Faltan label, asignado y estado |
 | Árbol de archivos con carpetas compactadas, color por estado y "visto" | Sí, y "visto" se sincroniza con GitHub |

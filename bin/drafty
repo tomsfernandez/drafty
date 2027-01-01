@@ -7,6 +7,6 @@ while [ -L "$self" ]; do
 done
 dir=$(cd "$(dirname "$self")/.." && pwd)
 cli="$dir/dist/cli.js"
-app="$dir/../../MacOS/Cotejo"
+app="$dir/../../MacOS/Drafty"
 if [ -x "$app" ]; then ELECTRON_RUN_AS_NODE=1 exec "$app" "$cli" "$@"; fi
 exec node "$cli" "$@"

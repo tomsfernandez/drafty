@@ -50,10 +50,10 @@ const enc = (path: string) => path.split('/').map(encodeURIComponent).join('/')
 
 export interface ReviewThreadInput { path: string; side: Side; line: number; startLine?: number; startSide?: Side; body: string }
 export type ReviewEvent = 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES'
-/** Los overrides son para tests y demo: COTEJO_API, y COTEJO_ENDPOINTS como {"host": "http://…"}. */
+/** Los overrides son para tests y demo: DRAFTY_API, y DRAFTY_ENDPOINTS como {"host": "http://…"}. */
 function endpoints(host?: string): [string, string] {
-  if (!host) { const api = process.env.COTEJO_API || 'https://api.github.com'; return [api, `${api}/graphql`] }
-  const base = (JSON.parse(process.env.COTEJO_ENDPOINTS || '{}') as Record<string, string>)[host] ?? `https://${host}`
+  if (!host) { const api = process.env.DRAFTY_API || 'https://api.github.com'; return [api, `${api}/graphql`] }
+  const base = (JSON.parse(process.env.DRAFTY_ENDPOINTS || '{}') as Record<string, string>)[host] ?? `https://${host}`
   return [`${base}/api/v3`, `${base}/api/graphql`]
 }
 
@@ -80,7 +80,7 @@ export class GitHub {
         method: init.method ?? 'GET', body: init.body, signal: AbortSignal.timeout(30_000),
         headers: {
           authorization: `Bearer ${this.token}`, accept: init.accept ?? 'application/vnd.github+json',
-          'user-agent': 'cotejo', ...(init.body ? { 'content-type': 'application/json' } : {}),
+          'user-agent': 'drafty', ...(init.body ? { 'content-type': 'application/json' } : {}),
         },
       })
     } catch (e: any) {

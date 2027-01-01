@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 
-contextBridge.exposeInMainWorld('cotejo', {
+contextBridge.exposeInMainWorld('drafty', {
   platform: process.platform,
   call: (method: string, args: unknown[]) => ipcRenderer.invoke('call', method, args),
   onEvent: (fn: (e: unknown) => void) => {

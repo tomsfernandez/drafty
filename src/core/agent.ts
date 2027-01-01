@@ -12,7 +12,7 @@ export function resolvePr(store: Store, cwd: string, explicit?: string): PrRef {
   if (explicit) {
     const ref = parsePrRef(explicit)
     if (!ref) throw new Error(`PR inválido: "${explicit}". Formato: owner/repo#123, o host/owner/repo#123 en GitHub Enterprise`)
-    if (!store.snapshot(ref)) throw new Error(`${prKey(ref)} no está en Cotejo. Abrilo una vez en la app.`)
+    if (!store.snapshot(ref)) throw new Error(`${prKey(ref)} no está en Drafty. Abrilo una vez en la app.`)
     return ref
   }
   const remotes = parseRemotes(git(cwd, 'remote', '-v') + '\n')
@@ -25,7 +25,7 @@ export function resolvePr(store: Store, cwd: string, explicit?: string): PrRef {
     ?? inRepo.find(p => p.state === 'OPEN' && git(cwd, 'merge-base', p.headSha, 'HEAD') === p.headSha)
   if (best) return best
   const list = (inRepo.length ? inRepo : prs).slice(0, 10).map(p => `  ${prKey(p)}  ${p.title}`).join('\n')
-  throw new Error(`Ningún PR abierto en Cotejo coincide con el branch "${branch || '(sin git)'}". Indicá uno:\n${list || '  (todavía no hay PRs sincronizados)'}`)
+  throw new Error(`Ningún PR abierto en Drafty coincide con el branch "${branch || '(sin git)'}". Indicá uno:\n${list || '  (todavía no hay PRs sincronizados)'}`)
 }
 
 export interface AgentThread {
