@@ -3,11 +3,11 @@ import 'monaco-editor/features/register.all.js'
 import 'monaco-editor/basic-languages/monaco.contribution.js'
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react'
 import { createPortal } from 'react-dom'
-import type { FileContents } from '../main/api.ts'
-import { canPublishAt } from '../core/patch.ts'
-import type { ChangedFile, PrRef, Side, Thread } from '../core/types.ts'
+import type { FileContents } from '../shared/api.ts'
+import { canPublishAt } from '../shared/patch.ts'
+import type { ChangedFile, PrRef, Side, Thread } from '../shared/types.ts'
 import { api, mod } from './client.ts'
-import { Editor, ThreadView, type Run } from './threads.tsx'
+import { Editor, Markdown, ThreadView, type Run } from './threads.tsx'
 
 self.MonacoEnvironment = { getWorker: () => new Worker('editor.worker.js') }
 const diffColors = (dark: boolean): monaco.editor.IColors => dark
@@ -22,6 +22,10 @@ function languageOf(path: string) {
   return monaco.languages.getLanguages().find(l => l.filenames?.some(f => f.toLowerCase() === name) || l.extensions?.some(e => name.endsWith(e.toLowerCase())))?.id ?? 'plaintext'
 }
 
+/** Archivos que se pueden ver dibujados, además de como texto. */
+export const canPreview = (path: string) => /\.(md|mdx|markdown|mmd|mermaid)$/i.test(path)
+const asMarkdown = (path: string, text: string) => /\.(mmd|mermaid)$/i.test(path) ? `\`\`\`mermaid\n${text}\n\`\`\`` : text.replace(/^---\n[\s\S]*?\n---\n/, '')
+
 export interface DiffOptions { sideBySide: boolean; collapse: boolean; ignoreWhitespace: boolean; wrap: boolean }
 export interface DiffHandle {
   /** false si no quedan cambios en esa dirección. */
@@ -34,9 +38,9 @@ interface Draft { side: Side; line: number; startLine: number | null }
 interface Zone { key: string; side: Side; line: number; node: HTMLElement; content: Thread | Draft }
 const isThread = (c: Thread | Draft): c is Thread => 'id' in c
 
-export function DiffView({ pr, file, prFile, base, head, commentSides, threads, options, dark, startAt, run, ref }: {
+export function DiffView({ pr, file, prFile, base, head, commentSides, threads, options, preview, dark, startAt, run, ref }: {
   pr: PrRef; file: ChangedFile; prFile: ChangedFile | undefined; base: string; head: string; commentSides: Side[]; threads: Thread[]
-  options: DiffOptions; dark: boolean; startAt: 'first' | 'last' | Thread; run: Run; ref: Ref<DiffHandle>
+  options: DiffOptions; preview: boolean; dark: boolean; startAt: 'first' | 'last' | Thread; run: Run; ref: Ref<DiffHandle>
 }) {
   const host = useRef<HTMLDivElement>(null)
   const editor = useRef<monaco.editor.IStandaloneDiffEditor | null>(null)
@@ -79,7 +83,7 @@ export function DiffView({ pr, file, prFile, base, head, commentSides, threads, 
         e.onMouseMove(m => {
           const line = m.target.position?.lineNumber
           const zone = m.target.type === monaco.editor.MouseTargetType.CONTENT_VIEW_ZONE || m.target.type === monaco.editor.MouseTargetType.GUTTER_VIEW_ZONE
-          plus.set(line && !zone && sides.current.includes(side) ? [{ range: new monaco.Range(line, 1, line, 1), options: { glyphMarginClassName: 'add-comment', glyphMarginHoverMessage: { value: 'Comentar (C). Seleccioná varias líneas para un rango.' } } }] : [])
+          plus.set(line && !zone && sides.current.includes(side) ? [{ range: new monaco.Range(line, 1, line, 1), options: { glyphMarginClassName: 'add-comment', glyphMarginHoverMessage: { value: 'Comment (C). Select several lines for a range.' } } }] : [])
         }),
         e.onMouseLeave(() => plus.clear()),
         e.onMouseDown(m => {
@@ -211,14 +215,14 @@ export function DiffView({ pr, file, prFile, base, head, commentSides, threads, 
     const publishable = canPublishAt(prFile, d.side, d.line, d.startLine)
     const model = sideEditor(d.side).getModel()
     const text = model?.getValueInRange(new monaco.Range(d.startLine ?? d.line, 1, d.line, model.getLineMaxColumn(Math.min(d.line, model.getLineCount()))))
-    const local = { label: 'Solo para el agente', hint: `${mod}⇧↵ · nunca se publica en GitHub`, run: add(d, 'local') }
+    const local = { label: 'Agent only', hint: `${mod}⇧↵ · never published to GitHub`, run: add(d, 'local') }
     return (
       <div className="thread composer">
-        <div className="note">{d.startLine ? `Líneas ${d.startLine}–${d.line}` : `Línea ${d.line}`}{!publishable && ' · fuera del diff: GitHub no acepta comentarios acá, pero el agente sí lo ve'}</div>
-        <Editor draftKey={`new:${key}:${d.side}:${d.line}`} placeholder="Dejá un comentario" onCancel={() => close(d)} suggestion={d.side === 'RIGHT' && publishable ? text : undefined}
+        <div className="note">{d.startLine ? `Lines ${d.startLine}–${d.line}` : `Line ${d.line}`}{!publishable && ' · outside the diff: GitHub does not accept comments here, but your agent will see it'}</div>
+        <Editor draftKey={`new:${key}:${d.side}:${d.line}`} placeholder="Leave a comment" onCancel={() => close(d)} suggestion={d.side === 'RIGHT' && publishable ? text : undefined}
           actions={publishable ? [
-            { label: 'Agregar al review', hint: `${mod}↵ · queda como draft`, primary: true, run: add(d, 'draft') }, local,
-            { label: 'Publicar ya', run: add(d, 'now') }] : [{ ...local, primary: true }]} />
+            { label: 'Add to review', hint: `${mod}↵ · stays as a draft`, primary: true, run: add(d, 'draft') }, local,
+            { label: 'Publish now', run: add(d, 'now') }] : [{ ...local, primary: true }]} />
       </div>
     )
   }
@@ -226,15 +230,19 @@ export function DiffView({ pr, file, prFile, base, head, commentSides, threads, 
   const outdated = threads.filter(t => t.line === null)
   return (
     <div className="diff">
-      {outdated.length > 0 && <details className="outdated"><summary>{outdated.length} comentario{outdated.length > 1 ? 's' : ''} sobre código que ya cambió</summary>
+      {outdated.length > 0 && <details className="outdated"><summary>{outdated.length} comment{outdated.length > 1 ? 's' : ''} on code that has changed</summary>
         {outdated.map(t => <ThreadView key={t.id} pr={pr} thread={t} run={run} />)}</details>}
-      {contents?.error && <div className="empty error">No pude traer el archivo: {contents.error}</div>}
-      {contents?.data?.binary && <div className="empty">Archivo binario</div>}
-      <div className="monaco" ref={host} style={{ visibility: contents?.data && !contents.data.binary ? 'visible' : 'hidden' }} />
+      {contents?.error && <div className="empty error">Could not load the file: {contents.error}</div>}
+      {contents?.data?.binary && <div className="empty">Binary file</div>}
+      {preview && contents?.data && !contents.data.binary && <div className={`preview ${options.sideBySide && contents.data.original && contents.data.modified ? 'both' : ''}`}>
+        {options.sideBySide && contents.data.original && contents.data.modified && <section><h4>Before</h4><Markdown text={asMarkdown(file.oldPath, contents.data.original)} /></section>}
+        <section>{options.sideBySide && contents.data.original && contents.data.modified && <h4>After</h4>}<Markdown text={asMarkdown(file.path, contents.data.modified || contents.data.original)} /></section>
+      </div>}
+      <div className="monaco" ref={host} style={{ visibility: contents?.data && !contents.data.binary && !preview ? 'visible' : 'hidden' }} />
       {zones.map(z => {
         const content = current.get(z.key)
         return content && createPortal(
-          <div onMouseDown={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>{isThread(content) ? <ThreadView pr={pr} thread={content} run={run} /> : composer(content)}</div>, z.node, z.key)
+          <div onMouseDown={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>{isThread(content) ? <ThreadView pr={pr} thread={content} run={run} publishable={content.line !== null && canPublishAt(prFile, content.side, content.line, content.startLine)} /> : composer(content)}</div>, z.node, z.key)
       })}
     </div>
   )

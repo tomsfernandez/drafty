@@ -1,65 +1,32 @@
 {
   "name": "drafty",
-  "productName": "Drafty",
   "version": "0.1.0",
   "description": "Code review de PRs de GitHub en el escritorio, con un canal local para coding agents",
   "private": true,
   "license": "UNLICENSED",
-  "main": "dist/main.js",
-  "bin": {
-    "drafty": "bin/drafty"
-  },
   "scripts": {
-    "build": "node scripts/build.mjs",
-    "start": "npm run build && electron .",
+    "build:ui": "node scripts/build.mjs",
+    "start": "tauri dev --no-watch",
+    "demo": "node scripts/demo.mjs",
+    "dist": "tauri build",
     "typecheck": "tsc --noEmit",
-    "test": "npm run build && GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_COUNT=0 node --test \"test/*.test.mjs\"",
-    "demo": "npm run build && node scripts/demo.mjs",
-    "dist": "npm run build && electron-builder --mac"
+    "test": "npm run typecheck && GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_COUNT=0 sh -c 'npm run build:ui && cargo test --manifest-path src-tauri/Cargo.toml && node --test \"test/*.test.mjs\"'"
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",
     "@octokit/graphql-schema": "^16.0.0",
-    "@types/node": "^26.6.12",
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/cli": "^2.13.1",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "chokidar": "^6.0.1",
     "dompurify": "^3.5.2",
-    "electron": "^45.8.3",
-    "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2",
     "graphql": "^17.2.0",
     "marked": "^18.4.5",
+    "mermaid": "^13.0.0",
     "monaco-editor": "^0.58.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "typescript": "^7.1.2",
-    "zod": "^4.6.7"
-  },
-  "build": {
-    "publish": null,
-    "appId": "dev.drafty.app",
-    "productName": "Drafty",
-    "asar": false,
-    "directories": {
-      "output": "release",
-      "buildResources": "build"
-    },
-    "files": [
-      "dist/**",
-      "!dist/**/*.map",
-      "!dist/core.mjs",
-      "bin/**",
-      "package.json"
-    ],
-    "mac": {
-      "category": "public.app-category.developer-tools",
-      "target": [
-        "dmg",
-        "zip"
-      ],
-      "identity": "-",
-      "hardenedRuntime": false
-    }
+    "typescript": "^7.1.2"
   }
 }

@@ -33,7 +33,7 @@ ${helpers}
 `
 export const demo = {
   title: 'Reintentar cobros cuando el gateway da timeout', headRef: 'feature/payment-retry', author: 'ana',
-  body: 'El gateway corta cerca del **2%** de los cobros en hora pico.\n\n- Reintenta hasta 3 veces con backoff\n- Manda `idempotencyKey` para no cobrar dos veces\n- `total()` ahora tiene en cuenta la cantidad',
+  body: 'El gateway corta cerca del **2%** de los cobros en hora pico.\n\n- Reintenta hasta 3 veces con backoff\n- Manda `idempotencyKey` para no cobrar dos veces\n- `total()` ahora tiene en cuenta la cantidad\n\n```mermaid\nflowchart LR\n  A[charge] --> B{¿timeout?}\n  B -- no --> C[audit]\n  B -- sí --> D[esperar] --> A\n```',
   files: [
     file('src/payments/service.ts', service(`  async charge(order: Order) {
     const result = await this.gateway.charge(order.id, this.total(order))
@@ -64,6 +64,7 @@ export async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
     file('src/payments/legacy.ts', "export const chargeOnce = () => {\n  throw new Error('deprecated')\n}\n", ''),
     file('src/payments/types.ts', 'export interface Item {\n  price: number\n}\n\nexport interface Order {\n  id: string\n  items: Item[]\n}\n', 'export interface Item {\n  price: number\n  quantity: number\n}\n\nexport interface Order {\n  id: string\n  items: Item[]\n}\n'),
     file('test/payments/retry.test.ts', '', "import { withRetry } from '../../src/payments/retry'\n\ntest('reintenta', async () => {\n  let calls = 0\n  await withRetry(async () => {\n    if (++calls < 3) throw new Error('timeout')\n  })\n  expect(calls).toBe(3)\n})\n"),
+    file('docs/payments.md', '# Cobros\n\n```mermaid\nflowchart LR\n  API --> Gateway\n```\n', '# Cobros\n\nUn cobro nunca se hace dos veces: todos los intentos llevan la misma clave.\n\n```mermaid\nflowchart LR\n  API --> Retry --> Gateway\n  Gateway -- timeout --> Retry\n```\n'),
   ],
 }
 export function seed(gh) {

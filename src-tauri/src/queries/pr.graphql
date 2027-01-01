@@ -1,0 +1,12 @@
+query($owner: String!, $repo: String!, $number: Int!) { viewer { login }
+  repository(owner: $owner, name: $repo) { pullRequest(number: $number) {
+    id number url title body isDraft state updatedAt createdAt additions deletions changedFiles reviewDecision totalCommentsCount
+    author { login } baseRefName headRefName baseRefOid headRefOid headRepositoryOwner { login }
+    viewerLatestReview { state commit { oid } }
+    pending: reviews(first: 5, states: PENDING) { nodes { id viewerDidAuthor } }
+    reviews(last: 100) { nodes { id state body createdAt author { login } } }
+    comments(last: 100) { nodes { id body createdAt author { login } } }
+    history: commits(last: 100) { nodes { commit { oid messageHeadline committedDate author { name } parents(first: 1) { nodes { oid } } } } }
+    commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 100) { nodes { __typename
+      ... on CheckRun { name status conclusion detailsUrl } ... on StatusContext { context state targetUrl } } } } } } }
+  } } }

@@ -33,10 +33,10 @@ i { font-style: normal; } small { display: block; color: var(--dim); font-size: 
 .tag.draft, .tag.held, .tag.wait, .tag.queued { color: var(--warn); background: var(--warn-bg); }
 .count { background: var(--accent); color: var(--on-accent); font-size: 11px; border-radius: 8px; padding: 0 6px; margin-left: 6px; } .primary .count { background: #fff; color: #2458bd; }
 
-.bar { display: flex; gap: 8px; align-items: center; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--line); -webkit-app-region: drag; }
-.bar > :is(button, input) { -webkit-app-region: no-drag; } .mac .bar { padding-left: 84px; } .bar .grow { flex: 1; }
+.bar { display: flex; gap: 8px; align-items: center; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.mac .bar { padding-left: 84px; } .bar .grow { flex: 1; }
 .heading { flex: 1; min-width: 0; } .heading > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.drag { position: fixed; inset: 0 0 auto; height: 40px; -webkit-app-region: drag; }
+.drag { position: fixed; inset: 0 0 auto; height: 40px; }
 .login { height: 100%; display: grid; place-content: center; } .login > div:last-child { width: 420px; } .login h1 { font-size: 22px; }
 
 .inbox { height: 100%; display: flex; flex-direction: column; } .inbox main { overflow: auto; padding: 8px 24px 32px; } .inbox section { max-width: 1000px; margin: 0 auto; } .inbox h3 { font-size: 13px; margin: 20px 10px 6px; }
@@ -78,3 +78,11 @@ dialog { background: var(--bg); color: var(--text); border: 1px solid var(--line
 .snippet-box { display: grid; grid-template-columns: 1fr auto; gap: 4px; margin: 10px 0; align-items: center; } .snippet-box span { grid-column: 1 / -1; font-weight: 600; } .snippet-box pre { margin: 0; padding: 6px 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 5px; overflow: auto; max-height: 120px; }
 .keys > div { display: flex; gap: 12px; margin: 6px 0; } .keys dt { width: 90px; } .keys dd { margin: 0; } kbd { background: var(--hover); border-radius: 4px; padding: 1px 6px; }
 .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--bad-bg); border: 1px solid var(--line); border-radius: 7px; padding: 8px 8px 8px 14px; box-shadow: 0 6px 24px #0004; z-index: 10; }
+
+.agent-run { display: flex; gap: 10px; align-items: center; background: var(--agent-bg); } .agent-run .what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thread.proposed { border-left-color: var(--agent); border-left-style: dashed; } .proposals { border-bottom: 1px solid var(--line); background: var(--agent-bg); } .proposals .row { margin: 0; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 12px 0; } .chips .on, .toolbar > .on { background: var(--sel); border-color: var(--accent); }
+fieldset { border: 1px solid var(--line); border-radius: 6px; margin: 12px 0; padding: 8px 12px 10px; min-width: 0; } legend { font-weight: 600; padding: 0 4px; } .row .grow { flex: 1; width: auto; min-width: 180px; } .source { min-width: 0; overflow-wrap: anywhere; } .dialog .banner { border: 1px solid var(--line); border-radius: 6px; }
+.md .diagram { display: block; width: 100%; margin: 8px 0; padding: 10px; background: var(--bg); overflow: auto; text-align: center; white-space: normal; cursor: zoom-in; } .diagram svg { max-width: 100%; height: auto; }
+.preview { position: absolute; inset: 0; z-index: 2; overflow: auto; background: var(--bg); padding: 16px 28px 40px; } .preview section { max-width: 860px; min-width: 0; } .preview.both { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; } .preview h4 { margin: 0 0 8px; color: var(--dim); }
+dialog.wide { width: 94vw; max-width: none; } .wide .dialog { height: 90vh; max-height: none; display: flex; flex-direction: column; } .viewer-tools { margin: 0 0 8px; } .viewer { flex: 1; min-height: 0; overflow: auto; border: 1px solid var(--line); border-radius: 6px; cursor: grab; display: grid; } .viewer:active { cursor: grabbing; } .canvas { margin: auto; } .canvas svg { width: 100%; height: 100%; max-width: none !important; display: block; }

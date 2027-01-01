@@ -2,41 +2,69 @@
 
 Code review de PRs de GitHub en una app de escritorio, con un canal local para que un coding agent lea y responda tus comentarios sin hablar con GitHub.
 
-## Arrancar
+Corre en macOS 13 o más y en Linux. Está hecha con Tauri: app, CLI y servidor MCP son un solo binario, y para usarla no hace falta Node.
 
-Necesitás Node 22.12 o más.
+## Bajarla
+
+Cada push a `main` compila los instalables: entrá a [la última corrida de Build](https://github.com/tomsfernandez/drafty/actions/workflows/build.yml?query=branch%3Amain+is%3Asuccess) y abajo, en **Artifacts**, bajá `drafty-macos` (Intel y Apple Silicon) o `drafty-linux` (`.deb`, `.rpm` y AppImage, x86_64). Hace falta tener sesión en GitHub, y se guardan 30 días.
+
+La app no está notarizada por Apple, así que macOS la bloquea al bajarla. Después de copiarla a Aplicaciones, una sola vez:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Drafty.app
+```
+
+## Compilarla
+
+Para compilarla necesitás Node 22.12 o más, [Rust](https://rustup.rs) 1.92 o más, y:
+
+- **macOS**: las Command Line Tools (`xcode-select --install`).
+- **Debian y Ubuntu**: `sudo apt install build-essential pkg-config libssl-dev libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev`. Para otras distros, [los requisitos de Tauri](https://v2.tauri.app/start/prerequisites/).
 
 ```sh
 npm install
 npm run demo    # la app con un PR de ejemplo, sin token ni red
 npm start       # la app con tu GitHub
-npm run dist    # .dmg y .zip en release/ (correlo en la Mac)
+npm run dist    # .dmg, o .deb, .rpm y AppImage, en src-tauri/target/release/bundle/
 ```
 
-El token sale de `DRAFTY_TOKEN`, del que hayas guardado en la app (cifrado con el Keychain) o de tu sesión de `gh`, en ese orden.
+El token sale de `DRAFTY_TOKEN`, del que hayas guardado en la app (va al llavero del sistema) o de tu sesión de `gh`, en ese orden.
 
 ### GitHub Enterprise Server (on-prem)
 
-Se puede usar junto con github.com. Si ya hiciste `gh auth login --hostname github.miempresa.com`, aparece solo. Si no, agregalo en **Ajustes → Cuentas**. La app usa los certificados y el proxy del sistema. Las queries están validadas contra los schemas de GHES 3.20 y 3.23; versiones más viejas pueden andar, pero no están verificadas.
+Se puede usar junto con github.com. Si ya hiciste `gh auth login --hostname github.miempresa.com`, aparece solo. Si no, agregalo en **Settings → Accounts**. La app usa los certificados y el proxy del sistema. Las queries están validadas contra los schemas de GHES 3.20 y 3.23; versiones más viejas pueden andar, pero no están verificadas.
 
 Donde se escribe un PR o un repo a mano, va con el servidor adelante: `github.miempresa.com/owner/repo#123`.
 
 ### Tus repos locales
 
-En **Ajustes → Repos en tu disco** elegís un repo o la carpeta que los contiene. A partir de ahí:
+En **Settings → Repos on your disk** elegís un repo o la carpeta que los contiene. A partir de ahí:
 
 - El código y los diffs salen de tu repo con git. Si falta un commit, lo trae con `git fetch`, sin mover branches ni tocar tus archivos.
 - La pantalla principal lista todos los worktrees, con su branch, lo que tienen sin commitear y su PR.
-- En el PR, el selector de cambios suma **En tu disco, sin pushear**: lo que hay en cada worktree y todavía no está en el PR. Se actualiza solo mientras el agente trabaja. Es de solo lectura: para comentar, volvé a "Todos los cambios".
+- En el PR, el selector de cambios suma **On your disk, not pushed**: lo que hay en cada worktree y todavía no está en el PR. Se actualiza solo mientras el agente trabaja. Es de solo lectura: para comentar, volvé a "All changes".
 - **O** abre la línea en IntelliJ, VS Code o Cursor.
 
 Sin repo vinculado, todo se baja del API.
 
-El build lleva firma ad-hoc: sirve para tu máquina. Para repartirlo hace falta firmarlo y notarizarlo con una cuenta de Apple Developer.
+## Pedirle un review a uno o más agentes
 
-## El agente
+En el PR, **✦ Agent review** (o **R**): tildás los agentes, si querés un foco, y **Start review**. Recuerda lo último que elegiste, así que la próxima son dos clicks. Trae Claude Code, Codex y Gemini CLI, con la sesión que ya tengas en cada uno. En Settings podés sumar cualquier otro comando que reciba el pedido por stdin y conteste por stdout.
 
-En la app, **✦ Conectar agente** te da el comando listo para copiar. Después, parado en el branch del PR, le pedís que responda los comentarios de Drafty. Sin MCP también anda:
+- Corren en paralelo sobre una copia del código del PR, sin permiso para escribir ni correr comandos. Tu repo no se toca. A un comando propio Drafty no lo puede limitar.
+- Necesitan el repo vinculado a una carpeta local.
+- Lo que encuentran aparece como **propuesta**, en el diff y en la pestaña Comments. Cada una se suma a tu review, se edita o se descarta. Nada llega a GitHub sin ese paso.
+- La configuración de agentes que traiga el repo (`.claude`, `.codex`, `.gemini`, `.mcp.json`) se saca de la copia: puede correr comandos, y en un PR la escribió un tercero. `AGENTS.md` y `CLAUDE.md` quedan.
+
+### Contexto del proyecto
+
+En ese mismo diálogo, **Project context** guarda por repo los links, archivos y carpetas que los agentes tienen que tener en cuenta: specs, guías, decisiones de arquitectura. La app los baja y los actualiza antes de cada review. El agente que responde tus comentarios los ve con la herramienta `project_context` o con `drafty context`.
+
+Los links a archivos, issues y PRs de GitHub usan tu cuenta, así que andan los privados. Una página que pide login (Notion, Confluence, Google Docs) no se puede bajar: exportala y linkeá el archivo.
+
+## El agente que responde tus comentarios
+
+En la app, **Connect agent** te da el comando listo para copiar. Después, parado en el branch del PR, le pedís que responda los comentarios de Drafty. Sin MCP también anda:
 
 ```sh
 drafty list                       # lo que espera respuesta, con el código alrededor
@@ -46,14 +74,18 @@ drafty wait                       # se queda esperando el próximo comentario
 
 | Tipo de comentario | Lo ve el agente | Sale a GitHub |
 |---|---|---|
-| Solo para el agente | sí | nunca |
-| Agregar al review | sí, enseguida | cuando enviás el review |
-| Publicar ya | sí | sí |
+| Agent only | sí | nunca |
+| Add to review | sí, enseguida | cuando enviás el review |
+| Publish now | sí | sí |
 
-- Las respuestas del agente en threads públicos salen solas, con tu usuario y marcadas como de un agente. En "Conectar agente" podés hacer que esperen tu OK.
-- Un agente puede proponer comentarios nuevos, pero siempre quedan como draft tuyo.
+- Las respuestas del agente en threads públicos salen solas, con tu usuario y marcadas como de un agente. En "Connect agent" podés hacer que esperen tu OK.
+- Un agente puede proponer comentarios nuevos, pero no salen si no los aceptás.
 - En PRs ajenos no se le pasan como pendientes las charlas entre terceros.
 - La app tiene que estar abierta para sincronizar. Si está cerrada, lo que escriba el agente queda en cola.
+
+## Diagramas
+
+Los bloques ` ```mermaid ` se dibujan en la descripción y en los comentarios. En los archivos Markdown y `.mmd` del diff, **Preview** (o **P**) muestra el antes y el después ya dibujados. Con un click el diagrama se abre en grande, con zoom.
 
 ## Cómo funciona
 
@@ -62,10 +94,10 @@ drafty wait                       # se queda esperando el próximo comentario
                        ▼
                  ~/.drafty  (archivos)
                        ▲
- UI ── proceso principal ── sync ──► GitHub
+ UI ──── app (Rust) ──── sync ──► GitHub
 ```
 
-- `snapshot.json` es la foto de GitHub y la escribe solo la app. Cada acción nueva es un archivo en `ops/`. Lo que se ve es la foto más las acciones pendientes (`mergeThreads`, en `src/core/store.ts`).
+- `snapshot.json` es la foto de GitHub y la escribe solo la app. Cada acción nueva es un archivo en `ops/`. Lo que se ve es la foto más las acciones pendientes (`merge_threads`, en `src-tauri/src/store.rs`).
 - Un archivo por acción y rename atómico: varios procesos escriben a la vez sin locks.
 - Los drafts se guardan en disco y el review sale en una sola mutation: entra entero o no entra.
 - Si se corta la conexión y no se sabe si algo llegó, no se reenvía solo: queda marcado y decidís vos.
@@ -73,10 +105,10 @@ drafty wait                       # se queda esperando el próximo comentario
 
 | Carpeta | Qué hay |
 |---|---|
-| `src/core` | store, cliente de GitHub, sync y lectura de repos locales. Sin Electron |
-| `src/cli` | CLI y servidor MCP |
-| `src/main` | proceso principal de Electron |
+| `src-tauri/src` | todo lo que no es UI: store, cliente de GitHub, sync, repos locales, reviews de agentes, CLI y MCP |
+| `src-tauri/src/app.rs` | la ventana y lo que la UI le puede pedir a la app |
 | `src/renderer` | UI: React y el diff de Monaco |
-| `test` | tests contra un GitHub de mentira que valida las queries con el schema oficial |
+| `src/shared` | los tipos que comparten la UI y Rust |
+| `src-tauri/tests`, `test` | tests contra un GitHub de mentira que valida las queries con el schema oficial. Se corren con `npm test` |
 
 Lo que falta y las ideas están en [docs/FEATURES.md](docs/FEATURES.md).

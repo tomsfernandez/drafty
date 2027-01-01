@@ -1,0 +1,2 @@
+query($id: ID!, $after: String) { node(id: $id) { ... on PullRequest { files(first: 100, after: $after) {
+  pageInfo { hasNextPage endCursor } nodes { path viewerViewedState } } } } }

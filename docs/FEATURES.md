@@ -40,6 +40,9 @@ Un [estudio sobre el review de IntelliJ](https://arxiv.org/abs/2306.06956) encon
 - Ver en vivo los cambios sin pushear de cada worktree.
 - GitHub Enterprise Server junto con github.com.
 - Notificación cuando responde el agente.
+- Pedir un review a varios agentes a la vez, con lo que encuentran como propuestas para aceptar o descartar.
+- Links de contexto por proyecto para los agentes.
+- Diagramas de Mermaid y vista previa de Markdown, antes y después.
 
 ## Qué haría después, en orden
 
@@ -47,7 +50,7 @@ Un [estudio sobre el review de IntelliJ](https://arxiv.org/abs/2306.06956) encon
 2. **Comentar sobre cambios sin pushear, y revisar un branch antes de abrir el PR.** El repo local ya está vinculado; falta que un review pueda existir sin PR.
 3. **Ir a definición y usos** con un language server sobre ese repo. Es lo que más acerca a IntelliJ, y lo más caro.
 4. **Orden de lectura sugerido**: tipos y lógica primero, tests y archivos generados al final.
-5. **Lanzar el agente desde la app** con un botón en el thread.
-6. **Primera pasada del agente**: propone comentarios como draft. El MCP ya lo soporta con `propose_comment`; falta la UI para revisarlos en tanda.
+5. **Lanzar desde un thread al agente que hace el arreglo**, en un worktree propio. Hoy la app lanza agentes solo para revisar.
+6. **Juntar lo que dos agentes dijeron sobre lo mismo** en una sola propuesta.
 7. **Inbox por atención**: a quién le toca, en vez de fecha.
 8. Merge, editar comentarios publicados, PRs en stack.

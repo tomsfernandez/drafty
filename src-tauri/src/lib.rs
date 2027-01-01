@@ -1,0 +1,13 @@
+pub mod agent;
+pub mod auth;
+pub mod checkout;
+pub mod cli;
+pub mod context;
+pub mod github;
+pub mod mcp;
+pub mod patch;
+pub mod review;
+pub mod shell;
+pub mod store;
+pub mod sync;
+pub mod types;

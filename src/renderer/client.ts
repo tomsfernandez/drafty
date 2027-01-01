@@ -1,24 +1,20 @@
-import type { Api, AppEvent } from '../main/api.ts'
+import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
+import type { Api, AppEvent } from '../shared/api.ts'
 
-declare global {
-  interface Window {
-    drafty: { platform: string; call(m: string, a: unknown[]): Promise<{ ok?: unknown; error?: string }>; onEvent(fn: (e: AppEvent) => void): () => void }
-  }
-}
 export const api = new Proxy({} as Api, {
-  get: (_, method: string) => async (...args: unknown[]) => {
-    const r = await window.drafty.call(method, args)
-    if (r.error !== undefined) throw new Error(r.error)
-    return r.ok
-  },
+  get: (_, method: string) => (...args: unknown[]) => invoke('call', { method, args }).catch(e => { throw new Error(String(e)) }),
 })
-export const onEvent = (fn: (e: AppEvent) => void) => window.drafty.onEvent(fn)
-export const isMac = window.drafty.platform === 'darwin'
+export function onEvent(fn: (e: AppEvent) => void) {
+  const off = listen<AppEvent>('event', e => fn(e.payload))
+  return () => void off.then(f => f())
+}
+export const isMac = navigator.userAgent.includes('Mac')
 export const mod = isMac ? '⌘' : 'Ctrl+'
 export function ago(iso: string) {
   const s = (Date.now() - Date.parse(iso)) / 1000
-  if (s < 60) return 'recién'
-  if (s < 3600) return `${Math.floor(s / 60)} min`
-  if (s < 86400) return `${Math.floor(s / 3600)} h`
-  return s < 86400 * 30 ? `${Math.floor(s / 86400)} d` : new Date(iso).toLocaleDateString('es')
+  if (s < 60) return 'just now'
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`
+  return s < 86400 * 30 ? `${Math.floor(s / 86400)} d ago` : new Date(iso).toLocaleDateString('en', { year: 'numeric', month: 'short', day: 'numeric' })
 }

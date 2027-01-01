@@ -1,0 +1,4 @@
+query($id: ID!, $after: String) { node(id: $id) { ... on PullRequest { reviewThreads(first: 50, after: $after) {
+  pageInfo { hasNextPage endCursor }
+  nodes { id path diffSide line startLine originalLine isResolved isOutdated
+    comments(first: 100) { nodes { id body createdAt state viewerDidAuthor author { login } pullRequestReview { id } } } } } } } }
