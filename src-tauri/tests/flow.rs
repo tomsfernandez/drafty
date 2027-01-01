@@ -2,6 +2,7 @@ mod common;
 use common::*;
 use drafty_core::github::ReviewEvent;
 use drafty_core::patch::{can_publish_at, relocate};
+use drafty_core::sync::Sources;
 use drafty_core::store::{Mode, root_in, split_agent_marker};
 use drafty_core::types::*;
 use serde_json::json;
@@ -214,4 +215,31 @@ fn what_the_previous_name_saved_and_published_still_counts() {
     assert_eq!(root_in(&home), home.join(".drafty"));
     assert!(home.join(".drafty/settings.json").exists() && !home.join(".cotejo").exists());
     assert_eq!(split_agent_marker("ok\n\n<sub>🤖 claude vía Cotejo</sub>\n<!-- cotejo:agent=claude -->"), ("ok".into(), Some("claude".into())));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn lists_repos_and_searches_their_prs() {
+    let t = Setup::new().await;
+    let gh = t.syncer.sources.github(&t.pr.repo).unwrap();
+    let (repos, error) = gh.repos().await.unwrap();
+    assert_eq!(repos.iter().map(|r| (r.repo.key(), r.open_prs)).collect::<Vec<_>>(), [("acme/shop".into(), 1), ("acme/website".into(), 0), ("tom/dotfiles".into(), 0)]);
+    assert!(error.is_none());
+    t.gh.js("db.sso = true").await;
+    let (repos, error) = gh.repos().await.unwrap();
+    assert!(repos.len() == 3 && error.unwrap().message.contains("SAML"), "una organización con SSO no esconde el resto");
+    gh.find_repos("oss/shop is:x").await.unwrap();
+    assert_eq!(t.gh.js("return db.searches.at(-1)").await, "user:oss shopisx in:name fork:true");
+    let (items, total) = gh.search_count("is:pr repo:acme/shop ").await.unwrap();
+    assert_eq!((items[0].pr.key(), total), (t.pr.key(), 1));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_expired_gh_token_is_renewed_once() {
+    use futures::FutureExt;
+    let t = Setup::new().await;
+    t.gh.js("db.token = 'new'").await;
+    let gh = t.syncer.sources.github(&t.pr.repo).unwrap();
+    assert!(gh.viewer().await.is_err());
+    assert!(gh.clone().renewing(|| async { Some("x".to_string()) }.boxed()).viewer().await.is_err(), "el mismo token no se reintenta");
+    assert_eq!(gh.renewing(|| async { Some("new".to_string()) }.boxed()).viewer().await.unwrap(), "tom");
 }

@@ -1,0 +1,3 @@
+query($after: String) { viewer { repositories(first: 100, after: $after, isArchived: false, affiliations: [OWNER, COLLABORATOR, ORGANIZATION_MEMBER], ownerAffiliations: [OWNER, COLLABORATOR, ORGANIZATION_MEMBER], orderBy: { field: PUSHED_AT, direction: DESC }) {
+  nodes { name isPrivate pushedAt owner { login } pullRequests(states: OPEN) { totalCount } }
+  pageInfo { hasNextPage endCursor } } } }

@@ -11,7 +11,7 @@ export async function startFakeGitHub({ files, title = 'Un PR', body = '', headR
   // files: [{ path, before, after, patch, status }]
   const db = {
     viewer, head: 'h'.padEnd(40, '1'), prevHead: 'p'.padEnd(40, '3'), base: 'b'.padEnd(40, '2'), prevFiles: {},
-    paths: [], threads: [], reviews: [], comments: timeline, viewed: new Set(), log: [], fail: null, n: 0, lastReviewed: null,
+    paths: [], threads: [], reviews: [], comments: timeline, viewed: new Set(), log: [], fail: null, n: 0, lastReviewed: null, searches: [], sso: false, token: null,
   }
   const id = kind => `${kind}_${++db.n}`
   const now = () => new Date().toISOString()
@@ -41,8 +41,17 @@ export async function startFakeGitHub({ files, title = 'Un PR', body = '', headR
     commits: a => conn(commits().slice(-(a.last ?? 100))), reviewThreads: conn(db.threads),
     files: conn(files.map(f => ({ path: f.path, viewerViewedState: db.viewed.has(f.path) ? 'VIEWED' : 'UNVIEWED' }))),
   })
+  const repo = (owner, name, open = 0, isPrivate = true) => ({ __typename: 'Repository', name, isPrivate, pushedAt: new Date(Date.now() - 36e5 * (open ? 1 : 60)).toISOString(), owner: user(owner), pullRequests: conn(Array(open).fill({})) })
+  const repos = [repo('acme', 'shop', 1), repo('acme', 'website'), repo('tom', 'dotfiles', 0, false)]
+  const search = a => {
+    db.searches.push(a.query)
+    if (a.type === 'REPOSITORY') return { nodes: [...repos, repo('oss', 'shop-kit', 12, false)].filter(r => r.name.includes(a.query.replace(/\S+:\S+/g, '').trim())) }
+    const hit = /repo:/.test(a.query) ? /repo:acme\/shop /.test(a.query) && !/is:(merged|closed)|nothing/.test(a.query) : !/author:@me/.test(a.query.replace('-author:@me', ''))
+    return { issueCount: hit ? 1 : 0, nodes: hit ? [pr()] : [] }
+  }
   const root = {
-    viewer: user(viewer), search: a => ({ nodes: /author:@me|repo:/.test(a.query.replace('-author:@me', '')) ? [] : [pr()] }),
+    // Un Error en la lista es lo que deja una organización que exige SSO: un hueco y un mensaje.
+    viewer: { ...user(viewer), repositories: () => conn(db.sso ? [...repos, new Error('Resource protected by organization SAML enforcement')] : repos) }, search,
     repository: { pullRequest: pr }, node: pr,
     addPullRequestReview: ({ input: i }) => {
       for (const t of i.threads ?? []) if (!files.some(f => f.path === t.path)) throw new Error('Path could not be resolved')
@@ -64,6 +73,7 @@ export async function startFakeGitHub({ files, title = 'Un PR', body = '', headR
   const server = createServer(async (req, res) => {
     let raw = ''; for await (const c of req) raw += c
     const url = new URL(req.url, 'http://x'), send = (status, x) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(typeof x === 'string' ? x : JSON.stringify(x)) }
+    if (db.token && req.headers.authorization !== `Bearer ${db.token}`) return send(401, { message: 'Bad credentials' })
     if (/^(\/api)?\/graphql$/.test(url.pathname)) {
       const { query, variables } = JSON.parse(raw), name = query.match(/\) \{ (\w+)/)?.[1] ?? 'viewer'
       db.log.push(query.startsWith('mutation') ? name : 'query')

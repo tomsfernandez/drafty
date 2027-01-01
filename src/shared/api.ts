@@ -1,4 +1,4 @@
-import type { ChangedFile, Op, PrListItem, PrRef, Settings, Side, Snapshot, Thread } from './types.ts'
+import type { ChangedFile, Op, PrListItem, PrRef, RepoRef, Settings, Side, Snapshot, Thread } from './types.ts'
 
 export type ReviewEvent = 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES'
 export interface Worktree {
@@ -9,7 +9,11 @@ export interface Worktree {
 export interface LocalChanges { dir: string; branch: string | null; base: string; files: ChangedFile[] }
 export interface PrView { snapshot: Snapshot; threads: Thread[]; stuck: Op[] }
 export interface Account { host?: string; viewer: string | null; error: string | null; source: 'env' | 'saved' | 'gh' | null; /** Hay un token y no fue rechazado. */ usable: boolean }
-export interface AppState { accounts: Account[]; settings: Settings }
+export interface AppState { accounts: Account[]; settings: Settings; /** Está la CLI de GitHub, que hace falta para entrar desde el navegador. */ gh: boolean }
+export interface RepoItem extends RepoRef { private: boolean; pushedAt: string | null; openPrs: number }
+/** `errors`: lo que una cuenta no pudo listar; el resto igual sirve. */
+export interface RepoList { items: RepoItem[]; errors: string[] }
+export type PrState = 'open' | 'merged' | 'closed' | 'all'
 export interface WorktreeItem extends Worktree { repos: string[]; pr: PrListItem | null }
 /** `head` de `file()` cuando el lado derecho es el disco. */
 export const WORKTREE = 'worktree:'
@@ -34,9 +38,20 @@ export interface ContextDocument { source: string; /** Copia local; null si nunc
 export interface Api {
   state(): Promise<AppState>
   login(host: string, token: string): Promise<AppState>
+  /** Arranca el ingreso por navegador: hay que escribir `code` en `url`. */
+  startLogin(host: string): Promise<{ code: string; url: string }>
+  /** Espera a que termine; null si se canceló. */
+  finishLogin(): Promise<AppState | null>
+  cancelLogin(): Promise<void>
   logout(host: string | null): Promise<AppState>
   saveSettings(patch: Partial<Settings>): Promise<Settings>
   inbox(): Promise<InboxGroup[]>
+  /** Los repos de todas las cuentas, del último push al más viejo. */
+  repos(): Promise<RepoList>
+  /** Busca en los servidores, por nombre o por owner/nombre. */
+  findRepos(q: string): Promise<RepoList>
+  /** `text` admite la sintaxis de búsqueda de GitHub. Trae hasta 50. */
+  repoPrs(repo: RepoRef, state: PrState, text: string): Promise<{ items: PrListItem[]; total: number }>
   cached(ref: PrRef): Promise<PrView | null>
   open(ref: PrRef): Promise<PrView>
   leave(): Promise<void>

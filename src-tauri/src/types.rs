@@ -74,6 +74,17 @@ pub fn is_host(s: &str) -> bool {
     regex!(r"^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::\d{1,5})?$").is_match(s)
 }
 
+/// Un repo en el buscador.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoItem {
+    #[serde(flatten)]
+    pub repo: RepoRef,
+    pub private: bool,
+    pub pushed_at: Option<String>,
+    pub open_prs: u64,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "UPPERCASE")]
 pub enum Side {

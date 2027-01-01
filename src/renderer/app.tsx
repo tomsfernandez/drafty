@@ -5,13 +5,13 @@ import { WORKTREE, type AgentSetup, type AppState, type InboxGroup, type LocalCh
 import './app.css'
 import { ago, api, isMac, mod, onEvent } from './client.ts'
 import { AgentReviewDialog, Runs, useRuns } from './agents.tsx'
+import { Accounts, Login } from './accounts.tsx'
 import { Dialog, errText, n, usePersisted } from './common.tsx'
 import { canPreview, DiffView, type DiffHandle, type DiffOptions } from './diff.tsx'
+import { DECISION, PrRow, Repos, type HomeState } from './repos.tsx'
 import { Editor, Markdown, ThreadView, type Run } from './threads.tsx'
 
-const CHECK: Record<string, [string, string]> = { SUCCESS: ['✓', 'ok'], FAILURE: ['✕', 'bad'], ERROR: ['✕', 'bad'], PENDING: ['●', 'wait'], EXPECTED: ['●', 'wait'] }
 const EDITOR = { idea: 'IntelliJ', vscode: 'VS Code', cursor: 'Cursor' }
-const DECISION: Record<string, string> = { APPROVED: 'Approved', CHANGES_REQUESTED: 'Changes requested', REVIEW_REQUIRED: 'Review required' }
 
 function useDark(theme: Settings['theme']) {
   const q = useMemo(() => matchMedia('(prefers-color-scheme: dark)'), [])
@@ -24,7 +24,8 @@ function App() {
   const [state, setState] = useState<AppState | null>(null)
   const [pr, setPr] = useState<PrRef | null>(null)
   const [toast, setToast] = useState<string | null>(null)
-  const [dialog, setDialog] = useState<'agent' | 'settings' | null>(null)
+  const [dialog, setDialog] = useState<'agent' | 'settings' | 'accounts' | null>(null)
+  const [home, setHome] = usePersisted<HomeState>('home', { view: 'inbox', repo: null, state: 'open' })
   const dark = useDark(state?.settings.theme ?? 'system')
   useEffect(() => { document.documentElement.dataset.theme = dark ? 'dark' : 'light' }, [dark])
   useEffect(() => { void api.state().then(setState) }, [])
@@ -36,49 +37,23 @@ function App() {
     if (!r.found.length) setToast('No git repos with a remote in that folder')
   }))
   if (!state) return <div className="empty">Connecting to GitHub…</div>
+  const nav = <nav className="seg" aria-label="View" data-tauri-drag-region>{([['inbox', 'Inbox'], ['repos', 'Repositories']] as const).map(([k, label]) => <button key={k} aria-current={home.view === k ? 'page' : undefined} className={home.view === k ? 'on' : ''} onClick={() => setHome({ ...home, view: k })}>{label}</button>)}</nav>
   const save = (patch: Partial<Settings>) => run(api.saveSettings(patch).then(settings => setState(s => s && { ...s, settings })))
   return (
     <>
       {!state.accounts.some(a => a.usable) ? <Login state={state} onState={setState} />
         : pr ? <Review key={prKey(pr)} pr={pr} dark={dark} run={run} settings={state.settings} onLink={link} onBack={() => { setPr(null); void api.leave() }} onAgent={() => setDialog('agent')} />
-        : <Inbox state={state} run={run} onLink={link} onToast={setToast} onOpen={setPr} onAgent={() => setDialog('agent')} onSettings={() => setDialog('settings')} />}
+        : home.view === 'repos' ? <Repos state={state} home={home} setHome={setHome} nav={nav} save={save} onOpen={setPr} onAccounts={() => setDialog('accounts')} onAgent={() => setDialog('agent')} onSettings={() => setDialog('settings')} />
+        : <Inbox state={state} nav={nav} run={run} onLink={link} onToast={setToast} onOpen={setPr} onAgent={() => setDialog('agent')} onSettings={() => setDialog('settings')} />}
       {dialog === 'agent' && <AgentDialog settings={state.settings} save={save} onClose={() => setDialog(null)} />}
+      {dialog === 'accounts' && <Dialog title="Accounts" onClose={() => setDialog(null)}><Accounts state={state} onState={setState} /><div className="row"><button onClick={() => setDialog(null)}>Done</button></div></Dialog>}
       {dialog === 'settings' && <SettingsDialog state={state} save={save} onLink={link} onState={setState} onClose={() => setDialog(null)} />}
       {toast && <div className="toast" role="alert">{toast}<button className="ghost" aria-label="Close" onClick={() => setToast(null)}>✕</button></div>}
     </>
   )
 }
 
-function ConnectForm({ onState, initialHost = '', autoFocus }: { onState: (s: AppState) => void; initialHost?: string; autoFocus?: boolean }) {
-  const [host, setHost] = useState(initialHost)
-  const [token, setToken] = useState('')
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-  return (
-    <form onSubmit={e => {
-      e.preventDefault(); setBusy(true); setError('')
-      api.login(host, token).then(s => { setToken(''); setHost(''); onState(s) }, x => setError(errText(x))).finally(() => setBusy(false))
-    }}>
-      <label className="field">Server<input autoFocus={autoFocus} placeholder={`${DOTCOM}, or github.mycompany.com`} value={host} onChange={e => setHost(e.target.value)} /></label>
-      <label className="field">Token with <code>repo</code> scope (leave empty to use your <code>gh</code> session)<input type="password" placeholder="ghp_… or github_pat_…" value={token} onChange={e => setToken(e.target.value)} /></label>
-      {error && <div className="error">{error}</div>}
-      <div className="row"><button className="primary" disabled={busy}>{busy ? 'Connecting…' : 'Connect'}</button></div>
-    </form>
-  )
-}
-function Login({ state, onState }: { state: AppState; onState: (s: AppState) => void }) {
-  const errors = state.accounts.filter(a => a.error)
-  return (
-    <div className="login"><div className="drag" data-tauri-drag-region /><div>
-      <h1>Drafty</h1>
-      <p>Connect to github.com or to your company's GitHub Enterprise.</p>
-      {errors.map(a => <div className="error" key={a.host ?? ''}>{a.host ?? DOTCOM}: {a.error}</div>)}
-      <ConnectForm autoFocus onState={onState} />
-    </div></div>
-  )
-}
-
-function Inbox({ state, run, onOpen, onAgent, onSettings, onLink, onToast }: { state: AppState; run: Run; onLink: () => void; onToast: (s: string) => void; onOpen: (r: PrRef) => void; onAgent: () => void; onSettings: () => void }) {
+function Inbox({ state, nav, run, onOpen, onAgent, onSettings, onLink, onToast }: { state: AppState; nav: React.ReactNode; run: Run; onLink: () => void; onToast: (s: string) => void; onOpen: (r: PrRef) => void; onAgent: () => void; onSettings: () => void }) {
   const [groups, setGroups] = useState<InboxGroup[] | null>(null)
   const [q, setQ] = useState('')
   const [trees, setTrees] = useState<WorktreeItem[] | null>(null)
@@ -96,7 +71,7 @@ function Inbox({ state, run, onOpen, onAgent, onSettings, onLink, onToast }: { s
   const match = (p: PrListItem) => !q || `${prKey(p)} ${p.title} ${p.author}`.toLowerCase().includes(q.toLowerCase())
   return (
     <div className="inbox">
-      <header className="bar" data-tauri-drag-region><b data-tauri-drag-region>Pull requests</b>
+      <header className="bar" data-tauri-drag-region>{nav}
         <input autoFocus className="grow" aria-label="Filter or open a PR" placeholder="Filter, or paste a PR URL and press Enter" value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && direct) onOpen(direct) }} />
         <button onClick={load}>Refresh</button><button onClick={onAgent}>✦ Connect agent</button><button onClick={onSettings}>Settings</button></header>
       <main>
@@ -107,15 +82,7 @@ function Inbox({ state, run, onOpen, onAgent, onSettings, onLink, onToast }: { s
           return <section key={g.title}><h3>{g.title} <span className="dim">{items.length}</span></h3>
             {g.error && <div className="error">{g.error}</div>}
             {!g.error && !items.length && <div className="dim none">Nothing here</div>}
-            {items.map(p => {
-              const check = p.checks ? CHECK[p.checks] : null
-              return <button className="pr-row" key={prKey(p)} onClick={() => onOpen(p)}>
-                <span className={`check ${check?.[1] ?? ''}`} title={p.checks ? `Checks: ${p.checks}` : 'No checks'}>{check?.[0] ?? '·'}</span>
-                <span className="title">{p.title}{p.isDraft && <span className="tag">Draft</span>}{p.reviewDecision && <span className={`tag ${p.reviewDecision}`}>{DECISION[p.reviewDecision]}</span>}
-                  <small>{prKey(p)} · {p.author} · {ago(p.updatedAt)}{p.comments ? ` · ${n(p.comments, 'comment', 'comments')}` : ''}</small></span>
-                <span className="size"><i className="add">+{p.additions}</i> <i className="del">−{p.deletions}</i><small>{n(p.changedFiles, 'file', 'files')}</small></span>
-              </button>
-            })}</section>
+            {items.map(p => <PrRow key={prKey(p)} pr={p} onOpen={onOpen} />)}</section>
         })}
         <section><h3>Local worktrees {trees && <span className="dim">{trees.length}</span>}</h3>
           {!linked ? <div className="none dim">Link the folder that contains your repos to see their worktrees and read code from your disk. <button onClick={onLink}>Choose folder…</button></div>
@@ -451,9 +418,7 @@ function SettingsDialog({ state, save, onLink, onState, onClose }: { state: AppS
       {Object.entries(state.settings.checkouts).map(([key, dir]) => <div className="line" key={key}><span>{key}<small className="mono">{dir}</small></span><button className="link end" onClick={() => save({ checkouts: Object.fromEntries(Object.entries(state.settings.checkouts).filter(([k]) => k !== key)) })}>Unlink</button></div>)}
       <button onClick={onLink}>Choose folder…</button>
       <h3>Accounts</h3>
-      {state.accounts.filter(a => a.source || a.host).map(a => <div className="line" key={a.host ?? ''}><span>{a.host ?? DOTCOM}<small>{a.viewer ? `${a.viewer} · ${{ env: 'DRAFTY_TOKEN', saved: 'token in the system keychain', gh: 'gh session' }[a.source!]}` : a.error ?? 'Not connected'}</small></span>
-        {(a.source === 'saved' || state.settings.hosts.includes(a.host ?? '')) && <button className="link end" onClick={() => void api.logout(a.host ?? null).then(onState)}>Remove</button>}</div>)}
-      <details><summary>Add a server or change a token</summary><ConnectForm onState={onState} /></details>
+      <Accounts state={state} onState={onState} />
       <div className="row"><button className="primary" disabled={bad.length > 0 || reviewers.some(r => !r.ok)} onClick={() => { save({ repos: list, reviewers: reviewers.map(({ name, command }) => ({ name, command })) }); onClose() }}>Save</button><button onClick={onClose}>Cancel</button></div>
     </Dialog>
   )

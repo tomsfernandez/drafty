@@ -1,10 +1,11 @@
 use std::collections::HashMap;
 use std::fmt;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow};
 use chrono::Utc;
-use futures::future::{Either, try_join, try_join3};
+use futures::future::{BoxFuture, Either, try_join, try_join3};
 use futures::FutureExt;
 use reqwest::{Client, Method, Response, header};
 use serde::{Deserialize, Serialize};
@@ -12,6 +13,8 @@ use serde_json::{Value, json};
 
 use crate::store::iso;
 use crate::types::*;
+
+type Renew = dyn Fn() -> BoxFuture<'static, Option<String>> + Send + Sync;
 
 #[derive(Debug)]
 pub struct GitHubError {
@@ -33,6 +36,8 @@ impl std::error::Error for GitHubError {}
 mod queries {
     pub const VIEWER: &str = "query { viewer { login } }";
     pub const SEARCH: &str = include_str!("queries/search.graphql");
+    pub const REPOS: &str = include_str!("queries/repos.graphql");
+    pub const FIND_REPOS: &str = include_str!("queries/find_repos.graphql");
     pub const PR: &str = include_str!("queries/pr.graphql");
     pub const THREADS: &str = include_str!("queries/threads.graphql");
     pub const VIEWED: &str = include_str!("queries/viewed.graphql");
@@ -73,7 +78,8 @@ pub struct Comparison {
 #[derive(Clone)]
 pub struct GitHub {
     pub host: Option<String>,
-    token: String,
+    token: Arc<Mutex<String>>,
+    renew: Option<Arc<Renew>>,
     rest_url: String,
     graphql_url: String,
     http: Client,
@@ -105,11 +111,29 @@ impl GitHub {
     }
     pub fn at(token: &str, host: Option<&str>, rest_url: String, graphql_url: String) -> Result<Self> {
         let http = Client::builder().user_agent("drafty").connect_timeout(Duration::from_secs(10)).timeout(Duration::from_secs(30)).build()?;
-        Ok(Self { host: host.map(Into::into), token: token.into(), rest_url, graphql_url, http })
+        Ok(Self { host: host.map(Into::into), token: Arc::new(Mutex::new(token.into())), renew: None, rest_url, graphql_url, http })
+    }
+    /// De dónde sacar un token nuevo si GitHub rechaza el actual: los de `gh` vencen.
+    pub fn renewing(mut self, renew: impl Fn() -> BoxFuture<'static, Option<String>> + Send + Sync + 'static) -> Self {
+        self.renew = Some(Arc::new(renew));
+        self
     }
 
     async fn request(&self, method: Method, url: String, accept: &str, body: Option<&Value>) -> Result<Response> {
-        let mut req = self.http.request(method, url).bearer_auth(&self.token).header(header::ACCEPT, accept);
+        let token = self.token.lock().unwrap().clone();
+        let first = self.send(method.clone(), url.clone(), accept, body, &token).await;
+        // Un 401 no llegó a hacer nada, así que repetirlo es seguro.
+        if let (Err(e), Some(renew)) = (&first, &self.renew)
+            && e.downcast_ref::<GitHubError>().is_some_and(|e| e.status == 401)
+            && let Some(new) = renew().await.filter(|t| *t != token)
+        {
+            *self.token.lock().unwrap() = new.clone();
+            return self.send(method, url, accept, body, &new).await;
+        }
+        first
+    }
+    async fn send(&self, method: Method, url: String, accept: &str, body: Option<&Value>, token: &str) -> Result<Response> {
+        let mut req = self.http.request(method, url).bearer_auth(token).header(header::ACCEPT, accept);
         if let Some(b) = body {
             req = req.json(b);
         }
@@ -142,16 +166,24 @@ impl GitHub {
     }
 
     async fn gql(&self, query: &str, variables: Value) -> Result<Value> {
+        match self.partial(query, variables).await? {
+            (data, None) => Ok(data),
+            (_, Some(e)) => Err(e.into()),
+        }
+    }
+    /// Con los errores aparte: una organización que exige SSO deja huecos en una lista, pero el resto sirve.
+    async fn partial(&self, query: &str, variables: Value) -> Result<(Value, Option<GitHubError>)> {
         let body = json!({ "query": query, "variables": variables });
         let res = self.request(Method::POST, self.graphql_url.clone(), "application/json", Some(&body)).await?;
         // Si la respuesta se corta a la mitad, la mutation pudo haber entrado.
         let mut out: Value = res.json().await.map_err(|e| GitHubError { message: format!("Incomplete response from GitHub ({e})"), status: 0, not_sent: false, uncertain: true })?;
-        if let Some(errors) = out["errors"].as_array().filter(|e| !e.is_empty()) {
+        let errors = out["errors"].take();
+        let error = errors.as_array().filter(|e| !e.is_empty()).map(|errors| {
             let message = errors.iter().filter_map(|e| e["message"].as_str()).collect::<Vec<_>>().join("; ");
             let not_sent = errors.iter().any(|e| e["type"] == "RATE_LIMITED");
-            return Err(GitHubError { message, status: 200, not_sent, uncertain: false }.into());
-        }
-        Ok(out["data"].take())
+            GitHubError { message, status: 200, not_sent, uncertain: false }
+        });
+        Ok((out["data"].take(), error))
     }
 
     pub async fn viewer(&self) -> Result<String> {
@@ -159,11 +191,47 @@ impl GitHub {
     }
 
     pub async fn search(&self, q: &str) -> Result<Vec<PrListItem>> {
+        Ok(self.search_count(q).await?.0)
+    }
+    /// Los primeros 50, y cuántos hay en total.
+    pub async fn search_count(&self, q: &str) -> Result<(Vec<PrListItem>, u64)> {
         let data = self.gql(queries::SEARCH, json!({ "q": q })).await?;
-        Ok(list(&data["search"]["nodes"]).filter(|n| n["number"].is_u64()).map(|n| {
-            let repo = RepoRef { host: self.host.clone(), owner: text(&n["repository"]["owner"]["login"]), repo: text(&n["repository"]["name"]) };
-            list_item(n, repo)
-        }).collect())
+        let items = list(&data["search"]["nodes"]).filter(|n| n["number"].is_u64()).map(|n| list_item(n, self.repo_ref(&n["repository"]))).collect();
+        Ok((items, data["search"]["issueCount"].as_u64().unwrap_or(0)))
+    }
+
+    fn repo_ref(&self, n: &Value) -> RepoRef {
+        RepoRef { host: self.host.clone(), owner: text(&n["owner"]["login"]), repo: text(&n["name"]) }
+    }
+    fn repo_items(&self, nodes: &Value) -> Vec<RepoItem> {
+        list(nodes).filter(|n| n["name"].is_string()).map(|n| RepoItem {
+            repo: self.repo_ref(n), private: n["isPrivate"] == true, pushed_at: optional(&n["pushedAt"]), open_prs: n["pullRequests"]["totalCount"].as_u64().unwrap_or(0),
+        }).collect()
+    }
+    /// Los repos a los que llega la cuenta, del último push al más viejo. Hasta 500: al resto se llega con `find_repos`.
+    pub async fn repos(&self) -> Result<(Vec<RepoItem>, Option<GitHubError>)> {
+        let (mut out, mut error, mut after) = (vec![], None, Value::Null);
+        for _ in 0..5 {
+            let (data, e) = self.partial(queries::REPOS, json!({ "after": after })).await?;
+            let page = &data["viewer"]["repositories"];
+            out.extend(self.repo_items(&page["nodes"]));
+            error = error.or(e);
+            if page["pageInfo"]["hasNextPage"] != true {
+                break;
+            }
+            after = page["pageInfo"]["endCursor"].clone();
+        }
+        Ok((out, error))
+    }
+    /// Busca en todo el servidor por nombre, o por `owner/nombre`.
+    pub async fn find_repos(&self, q: &str) -> Result<(Vec<RepoItem>, Option<GitHubError>)> {
+        let clean = |s: &str| s.chars().filter(|c| c.is_alphanumeric() || "-_.".contains(*c)).collect::<String>();
+        let q = match q.trim().split_once('/') {
+            Some((owner, name)) => format!("user:{} {} in:name fork:true", clean(owner), clean(name)),
+            None => format!("{} in:name fork:true", q.split_whitespace().map(clean).collect::<Vec<_>>().join(" ")),
+        };
+        let (data, e) = self.partial(queries::FIND_REPOS, json!({ "q": q })).await?;
+        Ok((self.repo_items(&data["search"]["nodes"]), e))
     }
 
     async fn pages(&self, query: &str, id: &str, field: &str) -> Result<Vec<Value>> {

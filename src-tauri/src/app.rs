@@ -15,6 +15,7 @@ use drafty_core::shell;
 use drafty_core::store::{Store, ThreadInput, default_root, make_private_dir, random_id, ref_from_path};
 use drafty_core::sync::{Sources, Syncer};
 use drafty_core::types::*;
+use futures::FutureExt;
 use futures::future::{join_all, try_join};
 use notify::{RecursiveMode, Watcher};
 use serde::de::DeserializeOwned;
@@ -65,18 +66,26 @@ impl Connections {
     fn gh(&self, r: &RepoRef) -> Option<GitHub> {
         self.sessions.lock().unwrap().get(&r.host)?.gh.clone()
     }
+    fn live(&self) -> Vec<(Option<String>, GitHub)> {
+        self.sessions.lock().unwrap().iter().filter_map(|(h, s)| Some((h.clone(), s.gh.clone()?))).collect()
+    }
     fn me(&self, r: &PrRef) -> Author {
         let viewer = self.sessions.lock().unwrap().get(&r.repo.host).and_then(|s| s.account.viewer.clone());
         Author::user(viewer.or_else(|| Some(self.store.snapshot(r)?.viewer)).unwrap_or_else(|| "me".into()))
     }
-    fn state(&self) -> Value {
+    async fn state(&self) -> Value {
+        let gh = shell::find("gh").await.is_some();
         let accounts: Vec<_> = self.sessions.lock().unwrap().values().map(|s| s.account.clone()).collect();
-        json!({ "accounts": accounts, "settings": self.store.settings() })
+        json!({ "accounts": accounts, "settings": self.store.settings(), "gh": gh })
     }
     async fn connect_host(&self, host: Option<String>) {
         let found = auth::find_token(host.as_deref()).await;
         let mut account = Account { host: host.clone(), viewer: None, error: None, source: found.as_ref().map(|f| f.1), usable: false };
-        let mut gh = found.and_then(|(token, _)| GitHub::new(&token, host.as_deref()).ok());
+        let mut gh = found.and_then(|(token, source)| {
+            let gh = GitHub::new(&token, host.as_deref()).ok()?;
+            let host = host.clone();
+            Some(if source != Source::Gh { gh } else { gh.renewing(move || { let host = host.clone(); async move { auth::gh_token(host.as_deref()).await }.boxed() }) })
+        });
         if let Some(client) = &gh {
             account.usable = true;
             match client.viewer().await {
@@ -96,7 +105,7 @@ impl Connections {
     async fn connect(&self) -> Value {
         let hosts: HashSet<Option<String>> = [None].into_iter().chain(self.store.settings().hosts.into_iter().chain(auth::gh_hosts()).map(Some)).collect();
         join_all(hosts.into_iter().map(|h| self.connect_host(h))).await;
-        self.state()
+        self.state().await
     }
 }
 
@@ -128,8 +137,16 @@ pub struct App {
     inbox: Mutex<Vec<PrListItem>>,
     active: Mutex<Option<PrRef>>,
     runs: Mutex<Vec<RunTask>>,
+    login: Mutex<Option<PendingLogin>>,
 }
 type Shared = Arc<App>;
+
+/// Alguien está entrando desde el navegador.
+struct PendingLogin {
+    host: Option<String>,
+    task: tauri::async_runtime::JoinHandle<()>,
+    done: Option<tokio::sync::oneshot::Receiver<Result<()>>>,
+}
 
 #[derive(Serialize)]
 struct InboxGroup {
@@ -233,7 +250,35 @@ impl App {
             hosts.extend(host);
             self.store.save_settings(json!({ "hosts": hosts }))?;
         }
-        Ok(self.conn.state())
+        Ok(self.conn.state().await)
+    }
+    async fn start_login(&self, raw_host: &str) -> Result<Value> {
+        let host = normalize_host(raw_host);
+        if host.as_deref().is_some_and(|h| !is_host(h)) {
+            bail!("That server is not valid. Enter just its name, for example github.mycompany.com");
+        }
+        self.cancel_login();
+        let login = auth::BrowserLogin::start(host.as_deref()).await?;
+        let out = json!({ "code": login.code, "url": login.url });
+        let (tx, done) = tokio::sync::oneshot::channel();
+        let task = tauri::async_runtime::spawn(async move { let _ = tx.send(login.finish().await); });
+        *self.login.lock().unwrap() = Some(PendingLogin { host, task, done: Some(done) });
+        Ok(out)
+    }
+    /// null si se canceló.
+    async fn finish_login(&self) -> Result<Value> {
+        let pending = self.login.lock().unwrap().as_mut().and_then(|l| Some((l.host.clone(), l.done.take()?)));
+        let Some((host, done)) = pending else { return Ok(Value::Null) };
+        let Ok(result) = done.await else { return Ok(Value::Null) };
+        self.login.lock().unwrap().take();
+        result?;
+        auth::forget_token(host.as_deref()).await; // si no, seguiría ganando el que estaba guardado
+        self.login(host.as_deref().unwrap_or(""), "").await
+    }
+    fn cancel_login(&self) {
+        if let Some(l) = self.login.lock().unwrap().take() {
+            l.task.abort();
+        }
     }
     async fn logout(&self, host: Option<String>) -> Result<Value> {
         auth::forget_token(host.as_deref()).await;
@@ -243,8 +288,31 @@ impl App {
         Ok(self.conn.connect().await)
     }
 
+    /// Los repos de todas las cuentas; con texto, los busca en cada servidor.
+    async fn repos(&self, q: Option<String>) -> Value {
+        let found = join_all(self.conn.live().into_iter().map(|(host, gh)| {
+            let q = &q;
+            async move {
+                let out = match q { Some(q) => gh.find_repos(q).await, None => gh.repos().await };
+                let (items, error) = out.map_or_else(|e| (vec![], Some(e.to_string())), |(items, e)| (items, e.map(|e| e.to_string())));
+                (items, error.map(|e| format!("{}: {e}", host.as_deref().unwrap_or(DOTCOM))))
+            }
+        })).await;
+        let (items, errors): (Vec<_>, Vec<_>) = found.into_iter().unzip();
+        let mut items: Vec<RepoItem> = items.into_iter().flatten().collect();
+        if q.is_none() {
+            items.sort_by(|a, b| b.pushed_at.cmp(&a.pushed_at));
+        }
+        json!({ "items": items, "errors": errors.into_iter().flatten().collect::<Vec<_>>() })
+    }
+    async fn repo_prs(&self, r: &RepoRef, state: &str, text: &str) -> Result<Value> {
+        let state = match state { "open" => "is:open", "merged" => "is:merged", "closed" => "is:closed is:unmerged", _ => "" };
+        let (items, total) = self.conn.github(r)?.search_count(&format!("is:pr sort:updated-desc repo:{}/{} {state} {}", r.owner, r.repo, text.trim())).await?;
+        Ok(json!({ "items": items, "total": total }))
+    }
+
     async fn inbox(&self) -> Vec<InboxGroup> {
-        let live: Vec<(Option<String>, GitHub)> = self.conn.sessions.lock().unwrap().iter().filter_map(|(h, s)| Some((h.clone(), s.gh.clone()?))).collect();
+        let live = self.conn.live();
         let repos: Vec<RepoRef> = self.store.settings().repos.iter().filter_map(|r| RepoRef::parse(r)).collect();
         let mut searches = vec![];
         for (host, gh) in &live {
@@ -499,15 +567,21 @@ async fn call(app: &Shared, method: &str, a: Value) -> Result<Value> {
     Ok(match method {
         "state" => {
             let connected = app.conn.sessions.lock().unwrap().values().any(|s| s.account.viewer.is_some());
-            if connected { app.conn.state() } else { app.conn.connect().await }
+            if connected { app.conn.state().await } else { app.conn.connect().await }
         }
         "login" => { let (host, token): (String, String) = args(a)?; app.login(&host, &token).await? }
+        "startLogin" => { let host: String = one(a)?; app.start_login(&host).await? }
+        "finishLogin" => app.finish_login().await?,
+        "cancelLogin" => { app.cancel_login(); Value::Null }
         "logout" => app.logout(one(a)?).await?,
         "saveSettings" => {
             let s = store.save_settings(one(a)?)?;
             app.handle.set_theme(theme(&s));
             json!(s)
         }
+        "repos" => app.repos(None).await,
+        "findRepos" => app.repos(Some(one(a)?)).await,
+        "repoPrs" => { let (r, state, text): (RepoRef, String, String) = args(a)?; app.repo_prs(&r, &state, &text).await? }
         "inbox" => json!(app.inbox().await),
         "linkFolder" => app.link_folder().await?,
         "worktrees" => json!(app.worktrees().await),
@@ -667,7 +741,7 @@ pub fn run() -> Result<()> {
         .setup(move |t| {
             let conn = Arc::new(Connections { store: store.clone(), sessions: Mutex::default(), checkouts: Mutex::default() });
             let app: Shared = Arc::new(App {
-                handle: t.handle().clone(), syncer: Syncer::new(store.clone(), conn.clone()), conn, inbox: Mutex::default(), active: Mutex::default(), runs: Mutex::default(), store,
+                handle: t.handle().clone(), syncer: Syncer::new(store.clone(), conn.clone()), conn, inbox: Mutex::default(), active: Mutex::default(), runs: Mutex::default(), login: Mutex::default(), store,
             });
             t.handle().set_theme(theme(&app.store.settings()));
             t.manage(app.clone());

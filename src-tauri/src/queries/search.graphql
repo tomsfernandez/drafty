@@ -1,4 +1,4 @@
-query($q: String!) { search(type: ISSUE, query: $q, first: 50) { nodes { ... on PullRequest {
+query($q: String!) { search(type: ISSUE, query: $q, first: 50) { issueCount nodes { ... on PullRequest {
   number title headRefName headRefOid isDraft state updatedAt additions deletions changedFiles reviewDecision totalCommentsCount
   author { login } repository { name owner { login } }
   commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } } }

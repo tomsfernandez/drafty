@@ -28,11 +28,20 @@ npm start       # la app con tu GitHub
 npm run dist    # .dmg, o .deb, .rpm y AppImage, en src-tauri/target/release/bundle/
 ```
 
-El token sale de `DRAFTY_TOKEN`, del que hayas guardado en la app (va al llavero del sistema) o de tu sesión de `gh`, en ese orden.
+## Cuentas y repos
+
+Si ya usás `gh`, tus cuentas aparecen solas. Si no, en **Repositories → Accounts…**:
+
+- **Sign in with browser** te da un código para pegar en GitHub. Lo maneja la [CLI de GitHub](https://cli.github.com), así que tiene que estar instalada, y queda con la sesión iniciada.
+- **Use a token** abre la página para crearlo con los permisos justos. Se guarda en el llavero del sistema.
+
+Una cuenta por servidor: github.com y todos los GitHub Enterprise que quieras. Si hay más de una fuente para el mismo servidor gana `DRAFTY_TOKEN` (solo github.com), después el token guardado y después `gh`.
+
+En **Repositories** están los repos de todas tus cuentas. Elegís uno y ves sus PRs, abiertos o no; el filtro entiende la sintaxis de GitHub (`author:ana label:bug`). Con **Follow**, sus PRs abiertos aparecen también en el Inbox.
 
 ### GitHub Enterprise Server (on-prem)
 
-Se puede usar junto con github.com. Si ya hiciste `gh auth login --hostname github.miempresa.com`, aparece solo. Si no, agregalo en **Settings → Accounts**. La app usa los certificados y el proxy del sistema. Las queries están validadas contra los schemas de GHES 3.20 y 3.23; versiones más viejas pueden andar, pero no están verificadas.
+Se puede usar junto con github.com. Si ya hiciste `gh auth login --hostname github.miempresa.com`, aparece solo. Si no, agregalo en **Accounts…**. La app usa los certificados y el proxy del sistema. Las queries están validadas contra los schemas de GHES 3.20 y 3.23; versiones más viejas pueden andar, pero no están verificadas.
 
 Donde se escribe un PR o un repo a mano, va con el servidor adelante: `github.miempresa.com/owner/repo#123`.
 

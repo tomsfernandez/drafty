@@ -6,7 +6,7 @@ Relevado en diciembre de 2026. La documentación de JetBrains no se pudo abrir c
 
 | Feature | Drafty |
 |---|---|
-| Lista de PRs con filtros | Grupos fijos, repos seguidos y filtro por texto. Faltan label, asignado y estado |
+| Lista de PRs con filtros | Sí: por repo y estado, con la búsqueda de GitHub (`author:`, `label:`…), más un inbox |
 | Árbol de archivos con carpetas compactadas, color por estado y "visto" | Sí, y "visto" se sincroniza con GitHub |
 | Diff lado a lado o unificado, resaltado por palabra, ignorar espacios, colapsar lo que no cambió | Sí |
 | F7 / ⇧F7 entre cambios, saltando de archivo | Sí |
