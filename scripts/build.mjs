@@ -1,5 +1,5 @@
-import { build } from 'esbuild'
 import { cpSync, rmSync } from 'node:fs'
+import { build } from 'esbuild'
 
 rmSync('dist', { recursive: true, force: true })
 await build({

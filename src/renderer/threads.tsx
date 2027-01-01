@@ -15,7 +15,9 @@ export function Markdown({ text }: { text: string }) {
     [text],
   )
   const ref = useRef<HTMLDivElement>(null)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: dibuja sobre el `html` ya puesto en la página
   useEffect(() => drawDiagrams(ref.current!), [html])
+  // biome-ignore lint/security/noDangerouslySetInnerHtml: saneado con DOMPurify más arriba
   return useMemo(() => <div ref={ref} className="md" dangerouslySetInnerHTML={{ __html: html }} />, [html])
 }
 

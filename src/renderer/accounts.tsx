@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { DOTCOM } from '../shared/types.ts'
 import type { AppState } from '../shared/api.ts'
+import { DOTCOM } from '../shared/types.ts'
 import { api } from './client.ts'
 import { errText } from './common.tsx'
 

@@ -192,10 +192,10 @@ pub fn run(store: Store) -> Result<()> {
         let Some(method) = m["method"].as_str().map(String::from) else { continue };
         let mut params = m.get_mut("params").map(Value::take).unwrap_or_default();
         let Some(id) = m.get("id").cloned() else {
-            if method == "notifications/cancelled" {
-                if let Some(flag) = running.lock().unwrap().get(&params["requestId"].to_string()) {
-                    flag.store(true, Ordering::Relaxed);
-                }
+            if method == "notifications/cancelled"
+                && let Some(flag) = running.lock().unwrap().get(&params["requestId"].to_string())
+            {
+                flag.store(true, Ordering::Relaxed);
             }
             continue;
         };

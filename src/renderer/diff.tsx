@@ -1,13 +1,13 @@
 import * as monaco from 'monaco-editor/editor/editor.api.js'
 import 'monaco-editor/features/register.all.js'
 import 'monaco-editor/basic-languages/monaco.contribution.js'
-import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react'
+import { type Ref, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { FileContents } from '../shared/api.ts'
 import { canPublishAt } from '../shared/patch.ts'
 import type { ChangedFile, PrRef, Side, Thread } from '../shared/types.ts'
 import { api, mod } from './client.ts'
-import { Editor, Markdown, ThreadView, type Run } from './threads.tsx'
+import { Editor, Markdown, type Run, ThreadView } from './threads.tsx'
 
 self.MonacoEnvironment = { getWorker: () => new Worker('editor.worker.js') }
 const diffColors = (dark: boolean): monaco.editor.IColors =>
@@ -122,20 +122,25 @@ export function DiffView({
   const sides = useRef(commentSides)
   sides.current = commentSides
 
-  const sideEditor = (side: Side) =>
-    side === 'LEFT' ? editor.current!.getOriginalEditor() : editor.current!.getModifiedEditor()
-  const openDraft = useCallback((side: Side) => {
-    if (!sides.current.includes(side)) return
-    const sel = sideEditor(side).getSelection()
-    if (!sel) return
-    // Una selección que termina en la columna 1 no incluye esa última línea.
-    const end =
-      sel.endColumn === 1 && sel.endLineNumber > sel.startLineNumber ? sel.endLineNumber - 1 : sel.endLineNumber
-    setDrafts(d => [
-      ...d.filter(x => x.side !== side || x.line !== end),
-      { side, line: end, startLine: sel.startLineNumber < end ? sel.startLineNumber : null },
-    ])
-  }, [])
+  const sideEditor = useCallback(
+    (side: Side) => (side === 'LEFT' ? editor.current!.getOriginalEditor() : editor.current!.getModifiedEditor()),
+    [],
+  )
+  const openDraft = useCallback(
+    (side: Side) => {
+      if (!sides.current.includes(side)) return
+      const sel = sideEditor(side).getSelection()
+      if (!sel) return
+      // Una selección que termina en la columna 1 no incluye esa última línea.
+      const end =
+        sel.endColumn === 1 && sel.endLineNumber > sel.startLineNumber ? sel.endLineNumber - 1 : sel.endLineNumber
+      setDrafts(d => [
+        ...d.filter(x => x.side !== side || x.line !== end),
+        { side, line: end, startLine: sel.startLineNumber < end ? sel.startLineNumber : null },
+      ])
+    },
+    [sideEditor],
+  )
 
   useEffect(() => {
     const ed = monaco.editor.createDiffEditor(host.current!, {
@@ -198,7 +203,7 @@ export function DiffView({
       )
     }
     return () => {
-      subs.forEach(s => s.dispose())
+      for (const s of subs) s.dispose()
       const m = ed.getModel()
       ed.dispose()
       m?.original.dispose()
@@ -224,6 +229,7 @@ export function DiffView({
     })
   }, [options, collapse])
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `key` resume qué archivo es; `file` cambia de identidad con cada sync
   useEffect(() => {
     let live = true
     place.current = { file: shown.current, view: editor.current?.saveViewState() ?? null }
@@ -237,10 +243,10 @@ export function DiffView({
     return () => {
       live = false
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
 
   const positioned = useRef('')
+  // biome-ignore lint/correctness/useExhaustiveDependencies: solo cuando llega otro contenido: recrear el modelo pierde la posición
   useEffect(() => {
     const data = contents?.data,
       ed = editor.current
@@ -259,15 +265,17 @@ export function DiffView({
       positioned.current = key
     }
     ed.getModifiedEditor().focus()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [contents])
 
-  const reveal = useCallback((t: Thread) => {
-    if (t.line === null || !editor.current) return
-    const e = sideEditor(t.side)
-    e.setPosition({ lineNumber: t.line, column: 1 })
-    e.revealLineInCenter(t.line)
-  }, [])
+  const reveal = useCallback(
+    (t: Thread) => {
+      if (t.line === null || !editor.current) return
+      const e = sideEditor(t.side)
+      e.setPosition({ lineNumber: t.line, column: 1 })
+      e.revealLineInCenter(t.line)
+    },
+    [sideEditor],
+  )
   const changes = () => editor.current?.getLineChanges() ?? []
   const goTo = (c: monaco.editor.ILineChange) => {
     const e = editor.current!.getModifiedEditor(),
@@ -277,13 +285,13 @@ export function DiffView({
   }
 
   // Recién cuando el diff está calculado se sabe dónde está el primer cambio.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: se ubica una sola vez por archivo, al terminar el diff
   useEffect(() => {
     if (!ready || positioned.current === key || contents?.key !== key || !editor.current?.getLineChanges()) return
     positioned.current = key
     if (typeof startAt === 'object') return reveal(startAt)
     const c = changes().at(startAt === 'last' ? -1 : 0)
     if (c) goTo(c)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, contents])
 
   useImperativeHandle(ref, () => ({
@@ -323,6 +331,8 @@ export function DiffView({
   }, [threads, drafts, commentSides])
   const nodes = useRef(new Map<string, HTMLElement>())
   const layout = wanted.map(w => `${w.key}@${w.line}`).join()
+  // `layout` resume a `wanted`: un comentario nuevo no tiene que recrear las zonas ni robar el foco.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: explicado arriba
   useEffect(() => {
     const ed = editor.current
     if (!ed || contents?.key !== key || !contents.data) return setZones([])
@@ -369,10 +379,8 @@ export function DiffView({
     }
     setZones(next)
     return () => {
-      if (editor.current) cleanup.forEach(f => f())
+      if (editor.current) for (const f of cleanup) f()
     }
-    // `layout` resume a `wanted`: un comentario nuevo no tiene que recrear las zonas ni robar el foco.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layout, contents])
 
   const current = new Map(wanted.map(w => [w.key, w.content]))
@@ -459,6 +467,7 @@ export function DiffView({
         return (
           content &&
           createPortal(
+            // biome-ignore lint/a11y/noStaticElementInteractions: solo evita que Monaco se quede con los eventos
             <div onMouseDown={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>
               {isThread(content) ? (
                 <ThreadView

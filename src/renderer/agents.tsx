@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { ContextDocument, Focus, ReviewRun, Reviewer } from '../shared/api.ts'
-import { prKey, repoKey, type PrRef } from '../shared/types.ts'
+import type { ContextDocument, Focus, Reviewer, ReviewRun } from '../shared/api.ts'
+import { type PrRef, prKey, repoKey } from '../shared/types.ts'
 import { api, onEvent } from './client.ts'
 import { Dialog, errText, n, usePersisted } from './common.tsx'
 import type { Run } from './threads.tsx'

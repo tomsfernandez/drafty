@@ -92,10 +92,10 @@ pub async fn remotes_of(dir: &Path) -> Vec<Remote> {
         if is_alias(x.repo.host.as_deref()) {
             let alias = x.repo.host.clone().unwrap_or_default();
             let ssh = Command::new("ssh").args(["-G", "--", &alias]).stdin(Stdio::null()).kill_on_drop(true).output();
-            if let Ok(Ok(o)) = tokio::time::timeout(Duration::from_secs(5), ssh).await {
-                if let Some(m) = regex!(r"(?m)^hostname (\S+)$").captures(&String::from_utf8_lossy(&o.stdout)) {
-                    x.repo.host = if &m[1] == "ssh.github.com" { None } else { normalize_host(&m[1]) };
-                }
+            if let Ok(Ok(o)) = tokio::time::timeout(Duration::from_secs(5), ssh).await
+                && let Some(m) = regex!(r"(?m)^hostname (\S+)$").captures(&String::from_utf8_lossy(&o.stdout))
+            {
+                x.repo.host = if &m[1] == "ssh.github.com" { None } else { normalize_host(&m[1]) };
             }
         }
         x

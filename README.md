@@ -120,4 +120,6 @@ Los bloques ` ```mermaid ` se dibujan en la descripción y en los comentarios. E
 | `src/shared`              | los tipos que comparten la UI y Rust                                                                     |
 | `src-tauri/tests`, `test` | tests contra un GitHub de mentira que valida las queries con el schema oficial. Se corren con `npm test` |
 
+`npm run format` formatea todo y `npm run lint` lo revisa: [Biome](https://biomejs.dev) para la UI y los scripts, rustfmt y clippy para Rust. `npm run lint:fix` arregla lo que se puede solo. La Action corre lo mismo y falla si algo no pasa. Para que `git blame` saltee el commit de formateo: `git config blame.ignoreRevsFile .git-blame-ignore-revs`.
+
 Lo que falta y las ideas están en [docs/FEATURES.md](docs/FEATURES.md).

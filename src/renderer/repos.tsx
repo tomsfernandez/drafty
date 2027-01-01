@@ -1,16 +1,16 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import type { AppState, PrState, RepoItem, RepoList } from '../shared/api.ts'
 import {
   DOTCOM,
+  type PrListItem,
+  type PrRef,
   parsePrRef,
   parseRepoRef,
   prKey,
-  repoKey,
-  type PrListItem,
-  type PrRef,
   type RepoRef,
+  repoKey,
   type Settings,
 } from '../shared/types.ts'
-import type { AppState, PrState, RepoItem, RepoList } from '../shared/api.ts'
 import { ago, api } from './client.ts'
 import { errText, n } from './common.tsx'
 
@@ -99,6 +99,7 @@ function RepoPrs({
   const key = repoKey(repo),
     q = useSettled(text, 350),
     query = `${state} ${q}`
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `key` resume a `repo`, y `again` es el botón Refresh
   useEffect(() => {
     let on = true
     api.repoPrs(repo, state, q).then(
@@ -198,6 +199,7 @@ export function Repos({
   const [more, setMore] = useState<(RepoList & { for: string }) | null>(null)
   const text = q.trim(),
     settled = useSettled(text, 350)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: con otras cuentas hay otros repos
   useEffect(() => {
     let on = true
     void api.repos().then(r => {
@@ -207,6 +209,7 @@ export function Repos({
       on = false
     }
   }, [state.accounts])
+  // biome-ignore lint/correctness/useExhaustiveDependencies: con otras cuentas hay otros repos
   useEffect(() => {
     if (settled.length < 2) return
     let on = true
@@ -219,11 +222,11 @@ export function Repos({
   }, [settled, state.accounts])
 
   const followed = state.settings.repos
-  const follows = (key: string) => followed.some(f => same(f, key))
-  const hit = (key: string) => key.toLowerCase().includes(text.toLowerCase())
+  const follows = useCallback((key: string) => followed.some(f => same(f, key)), [followed])
   const { stars, rest, others } = useMemo(() => {
     const all = mine?.items ?? [],
       known = new Map(all.map(r => [repoKey(r).toLowerCase(), r]))
+    const hit = (key: string) => key.toLowerCase().includes(text.toLowerCase())
     const stars = followed.flatMap((f): (RepoRef & Partial<RepoItem>)[] => {
       const r = known.get(f.toLowerCase()) ?? parseRepoRef(f)
       return r ? [r] : []
@@ -236,7 +239,7 @@ export function Repos({
           ? more.items.filter(r => !known.has(repoKey(r).toLowerCase()) && !follows(repoKey(r)))
           : [],
     }
-  }, [mine, more, followed, text])
+  }, [mine, more, followed, follows, text])
   const pr = parsePrRef(text),
     typed = pr ? null : parseRepoRef(text)
   const listed = [...stars, ...rest, ...others]

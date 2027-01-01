@@ -229,16 +229,17 @@ export async function startFakeGitHub({
     }
     db.log.push('rest')
     db.paths.push(url.pathname)
-    let m
+    const compared = url.pathname.match(/\/compare\/(\w+)\.\.\.(\w+)$/)
+    const content = url.pathname.match(/\/contents\/(.+)$/)
     if (/\/pulls\/7\/files$/.test(url.pathname)) return send(200, files.map(restFile))
-    if ((m = url.pathname.match(/\/compare\/(\w+)\.\.\.(\w+)$/))) {
+    if (compared) {
       return send(200, {
-        merge_base_commit: { sha: m[1] },
-        files: files.filter(f => m[1] !== db.prevHead || f.path in db.prevFiles).map(restFile),
+        merge_base_commit: { sha: compared[1] },
+        files: files.filter(f => compared[1] !== db.prevHead || f.path in db.prevFiles).map(restFile),
       })
     }
-    if ((m = url.pathname.match(/\/contents\/(.+)$/))) {
-      const f = files.find(f => f.path === decodeURIComponent(m[1])),
+    if (content) {
+      const f = files.find(f => f.path === decodeURIComponent(content[1])),
         ref = url.searchParams.get('ref')
       const text = ref === db.base ? f?.before : ref === db.prevHead ? (db.prevFiles[f?.path] ?? f?.after) : f?.after
       return text === undefined ? send(404, { message: 'Not Found' }) : send(200, text)

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Dialog } from './common.tsx'
 
@@ -73,7 +73,9 @@ export function drawDiagrams(root: HTMLElement) {
     void draw()
     return draw
   })
-  const theme = new MutationObserver(() => boxes.forEach(draw => void draw()))
+  const theme = new MutationObserver(() => {
+    for (const draw of boxes) void draw()
+  })
   theme.observe(document.documentElement, { attributeFilter: ['data-theme'] })
   return () => {
     live = false
@@ -104,9 +106,11 @@ function Viewer({ source, onClose }: { source: string; onClose: () => void }) {
   const [fit, setFit] = useState(1)
   const area = useRef<HTMLDivElement>(null)
   const drag = useRef<{ x: number; y: number } | null>(null)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `onClose` es nuevo en cada render
   useEffect(() => {
     void render(source).then(setSvg, onClose)
   }, [source])
+  // biome-ignore lint/correctness/useExhaustiveDependencies: mide el `svg` ya dibujado
   useEffect(() => {
     const box = area.current!.querySelector('svg')?.viewBox.baseVal
     if (!box?.width) return
@@ -115,7 +119,7 @@ function Viewer({ source, onClose }: { source: string; onClose: () => void }) {
     setFit(best)
     setZoom(best)
   }, [svg])
-  const by = (factor: number) => setZoom(z => Math.min(8, Math.max(0.1, z * factor)))
+  const by = useCallback((factor: number) => setZoom(z => Math.min(8, Math.max(0.1, z * factor))), [])
   // React registra la rueda como pasiva, y así no se puede frenar el scroll.
   useEffect(() => {
     const el = area.current!,
@@ -127,7 +131,7 @@ function Viewer({ source, onClose }: { source: string; onClose: () => void }) {
       }
     el.addEventListener('wheel', wheel, { passive: false })
     return () => el.removeEventListener('wheel', wheel)
-  }, [])
+  }, [by])
   return (
     <Dialog title="Diagram" wide onClose={onClose}>
       <div className="row viewer-tools">
@@ -163,6 +167,7 @@ function Viewer({ source, onClose }: { source: string; onClose: () => void }) {
         <div
           className="canvas"
           style={size.width ? { width: size.width * zoom, height: size.height * zoom } : undefined}
+          // biome-ignore lint/security/noDangerouslySetInnerHtml: Mermaid lo sanea con securityLevel strict
           dangerouslySetInnerHTML={{ __html: svg }}
         />
       </div>

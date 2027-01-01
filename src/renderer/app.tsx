@@ -1,36 +1,35 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
-  DOTCOM,
-  parsePrRef,
-  parseRepoRef,
-  prKey,
-  repoKey,
-  type ChangedFile,
-  type PrListItem,
-  type PrRef,
-  type Settings,
-  type Side,
-  type Thread,
-} from '../shared/types.ts'
-import {
-  WORKTREE,
   type AgentSetup,
   type AppState,
   type InboxGroup,
   type LocalChanges,
   type PrView,
   type ReviewEvent,
+  WORKTREE,
   type WorktreeItem,
 } from '../shared/api.ts'
+import {
+  type ChangedFile,
+  type PrListItem,
+  type PrRef,
+  parsePrRef,
+  parseRepoRef,
+  prKey,
+  repoKey,
+  type Settings,
+  type Side,
+  type Thread,
+} from '../shared/types.ts'
 import './app.css'
-import { ago, api, isMac, mod, onEvent } from './client.ts'
-import { AgentReviewDialog, Runs, useRuns } from './agents.tsx'
 import { Accounts, Login } from './accounts.tsx'
+import { AgentReviewDialog, Runs, useRuns } from './agents.tsx'
+import { ago, api, isMac, mod, onEvent } from './client.ts'
 import { Dialog, errText, n, usePersisted } from './common.tsx'
-import { canPreview, DiffView, type DiffHandle, type DiffOptions } from './diff.tsx'
-import { DECISION, PrRow, Repos, type HomeState } from './repos.tsx'
-import { Editor, Markdown, ThreadView, type Run } from './threads.tsx'
+import { canPreview, type DiffHandle, type DiffOptions, DiffView } from './diff.tsx'
+import { DECISION, type HomeState, PrRow, Repos } from './repos.tsx'
+import { Editor, Markdown, type Run } from './threads.tsx'
 
 const EDITOR = { idea: 'IntelliJ', vscode: 'VS Code', cursor: 'Cursor' }
 
@@ -198,6 +197,7 @@ function Inbox({
     if (w.branch)
       run(api.findPr(w.repos, w.branch).then(p => (p ? onOpen(p) : onToast(`There is no PR for ${w.branch} yet`))))
   }
+  // biome-ignore lint/correctness/useExhaustiveDependencies: cambió lo que se lista, hay que volver a pedirlo
   useEffect(() => {
     load()
     const t = setInterval(load, 120_000)
@@ -302,9 +302,15 @@ function buildTree(files: ChangedFile[]): TreeNode[] {
     let at = root
     const parts = f.path.split('/')
     parts.forEach((name, i) => {
-      if (i === parts.length - 1) return void at.children.push({ name, path: f.path, file: f, children: [] })
+      if (i === parts.length - 1) {
+        at.children.push({ name, path: f.path, file: f, children: [] })
+        return
+      }
       let n = at.children.find(c => !c.file && c.name === name)
-      if (!n) at.children.push((n = { name, path: parts.slice(0, i + 1).join('/'), children: [] }))
+      if (!n) {
+        n = { name, path: parts.slice(0, i + 1).join('/'), children: [] }
+        at.children.push(n)
+      }
       at = n
     })
   }
@@ -404,6 +410,7 @@ function Review({
   // Lo que hay en el disco cambia mientras el agente trabaja: se vuelve a mirar cada pocos segundos.
   const [local, setLocal] = useState<LocalChanges[] | null>(null)
   const hasSnapshot = !!s
+  // biome-ignore lint/correctness/useExhaustiveDependencies: con otra carpeta vinculada, `local` responde otra cosa
   useEffect(() => {
     if (!hasSnapshot) return
     let live = true,
@@ -435,6 +442,7 @@ function Review({
             ? { base: commit.parent, head: commit.sha }
             : { base: pinned.base, head: pinned.head }
   const rangeKey = range ? `${range.base}..${range.head}` : ''
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `rangeKey` resume a `range`, que es un objeto nuevo en cada render
   useEffect(() => {
     if (!range || scope.kind === 'all' || scope.kind === 'local') return
     let live = true
@@ -445,7 +453,6 @@ function Review({
     return () => {
       live = false
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rangeKey, scope.kind])
 
   const allFiles = useMemo(
@@ -466,7 +473,7 @@ function Review({
   )
   const files = useMemo(() => leaves(tree), [tree])
   const file = allFiles.find(f => f.path === path)
-  const threads = view?.threads ?? []
+  const threads = useMemo(() => view?.threads ?? [], [view])
   const open = threads.filter(t => !t.resolved)
   const proposals = threads.filter(t => t.visibility === 'proposed')
   const drafts = threads.filter(t => t.visibility === 'draft')
@@ -481,7 +488,7 @@ function Review({
           : ['LEFT', 'RIGHT'],
     [scope.kind, stale],
   )
-  const fileThreads = useMemo(() => threads.filter(t => t.path === path), [view, path])
+  const fileThreads = useMemo(() => threads.filter(t => t.path === path), [threads, path])
 
   const select = (p: string | null, at: 'first' | 'last' | Thread = 'first') => {
     setStartAt(at)
@@ -1036,6 +1043,7 @@ function Overview({
           </summary>
           {[...failed, ...pending, ...s.checkRuns.filter(c => !failed.includes(c) && !pending.includes(c))].map(
             (c, i) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: dos checks pueden llamarse igual, y las filas no guardan estado
               <button key={i} className="ghost" disabled={!c.url} onClick={() => run(api.openExternal(c.url!))}>
                 {failed.includes(c) ? '✕' : pending.includes(c) ? '●' : '✓'} {c.name}
               </button>

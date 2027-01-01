@@ -352,20 +352,20 @@ impl<S: Sources> Syncer<S> {
             f.viewed = viewed.contains(f.path.as_str());
             f
         };
-        if let Some(local) = self.sources.checkout(&r.repo) {
-            if local.ensure(&r.repo, base).await && local.ensure(&r.repo, head).await {
-                // Después de un rebase, el diff directo también trae lo que entró por la base: se queda con lo del PR.
-                let linear = local.is_ancestor(base, head).await;
-                let mine: HashSet<&str> =
-                    snap.files.iter().flat_map(|f| [f.path.as_str(), f.old_path.as_str()]).collect();
-                return Ok(local
-                    .compare(base, head)
-                    .await?
-                    .into_iter()
-                    .filter(|f| linear || mine.contains(f.path.as_str()))
-                    .map(mark)
-                    .collect());
-            }
+        if let Some(local) = self.sources.checkout(&r.repo)
+            && local.ensure(&r.repo, base).await
+            && local.ensure(&r.repo, head).await
+        {
+            // Después de un rebase, el diff directo también trae lo que entró por la base: se queda con lo del PR.
+            let linear = local.is_ancestor(base, head).await;
+            let mine: HashSet<&str> = snap.files.iter().flat_map(|f| [f.path.as_str(), f.old_path.as_str()]).collect();
+            return Ok(local
+                .compare(base, head)
+                .await?
+                .into_iter()
+                .filter(|f| linear || mine.contains(f.path.as_str()))
+                .map(mark)
+                .collect());
         }
         let gh = self.gh(r)?;
         let c = gh.compare(&r.repo, base, head).await?;

@@ -492,18 +492,18 @@ impl App {
         let file = if path.is_empty() { dir } else { format!("{}/{path}", dir.trim_end_matches('/')) };
         let editor = self.store.settings().editor;
         // En Linux el link idea:// solo anda con Toolbox: si está el comando del editor, mejor ese.
-        if cfg!(target_os = "linux") {
-            if let Some(program) = shell::find(if editor == "vscode" { "code" } else { &editor }).await {
-                let mut c = tokio::process::Command::new(program);
-                match (editor.as_str(), at.line) {
-                    ("idea", Some(l)) => c.args(["--line", &l.to_string(), &file]),
-                    (_, Some(l)) => c.args(["-g", &format!("{file}:{l}")]),
-                    _ => c.arg(&file),
-                };
-                c.env("PATH", shell::path().await).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-                c.spawn().context("Could not open the editor")?;
-                return Ok(());
-            }
+        if cfg!(target_os = "linux")
+            && let Some(program) = shell::find(if editor == "vscode" { "code" } else { &editor }).await
+        {
+            let mut c = tokio::process::Command::new(program);
+            match (editor.as_str(), at.line) {
+                ("idea", Some(l)) => c.args(["--line", &l.to_string(), &file]),
+                (_, Some(l)) => c.args(["-g", &format!("{file}:{l}")]),
+                _ => c.arg(&file),
+            };
+            c.env("PATH", shell::path().await).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+            c.spawn().context("Could not open the editor")?;
+            return Ok(());
         }
         let url = if editor == "idea" {
             let mut u = Url::parse("idea://open")?;
