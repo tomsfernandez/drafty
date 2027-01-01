@@ -6,7 +6,12 @@ Corre en macOS 13 o más y en Linux. Está hecha con Tauri: app, CLI y servidor 
 
 ## Bajarla
 
-Cada push a `main` compila los instalables: entrá a [la última corrida de Build](https://github.com/tomsfernandez/drafty/actions/workflows/build.yml?query=branch%3Amain+is%3Asuccess) y abajo, en **Artifacts**, bajá `drafty-macos` (Intel y Apple Silicon) o `drafty-linux` (`.deb`, `.rpm` y AppImage, x86_64). Hace falta tener sesión en GitHub, y se guardan 30 días.
+En [Releases](https://github.com/tomsfernandez/drafty/releases/latest):
+
+- **macOS** (Intel y Apple Silicon): el `.dmg`. Lo abrís y arrastrás Drafty a Aplicaciones.
+- **Linux** (x86_64): `sudo apt install ./Drafty*.deb`, `sudo dnf install ./Drafty*.rpm`, o el AppImage.
+
+Para actualizar, instalá la versión nueva encima: tus datos están en `~/.drafty` y no se tocan.
 
 La app no está notarizada por Apple, así que macOS la bloquea al bajarla. Después de copiarla a Aplicaciones, una sola vez:
 
@@ -143,5 +148,7 @@ En **Settings** elegís la fuente de la interfaz y la del código, entre las que
 | `src-tauri/tests`, `test` | tests contra un GitHub de mentira que valida las queries con el schema oficial. Se corren con `npm test` |
 
 `npm run format` formatea todo y `npm run lint` lo revisa: [Biome](https://biomejs.dev) para la UI y los scripts, rustfmt y clippy para Rust. `npm run lint:fix` arregla lo que se puede solo. La Action corre lo mismo y falla si algo no pasa. Para que `git blame` saltee el commit de formateo: `git config blame.ignoreRevsFile .git-blame-ignore-revs`.
+
+Para publicar una versión: `npm version minor && git push` (o `patch`). La Action compila y crea el Release. Los demás pushes a `main` dejan sus instalables 30 días en los **Artifacts** de la corrida.
 
 Lo que falta y las ideas están en [docs/FEATURES.md](docs/FEATURES.md).

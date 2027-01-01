@@ -11,7 +11,7 @@ permissions:
 
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }} # en main no: cortaría un release a la mitad
 
 jobs:
   build:
@@ -66,3 +66,39 @@ jobs:
           path: ${{ matrix.files }}
           if-no-files-found: error
           retention-days: 30
+
+  # Cuando main trae una versión que todavía no está en Releases, la publica.
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: version
+        run: |
+          tag="v$(jq -r .version package.json)"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          # Un draft es un release que quedó por la mitad: se hace de nuevo.
+          draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null || echo none)
+          if [ "$draft" = true ]; then gh release delete "$tag" --yes; fi
+          if [ "$draft" != false ]; then echo "publish=true" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.version.outputs.publish
+        uses: actions/download-artifact@v8
+        with:
+          path: files
+      - if: steps.version.outputs.publish
+        run: |
+          cat > notes.md <<'EOF'
+          - **macOS 13 o más** (Intel y Apple Silicon): el `.dmg`. Arrastrá Drafty a Aplicaciones y, como no está notarizada por Apple, corré `xattr -dr com.apple.quarantine /Applications/Drafty.app`.
+          - **Debian y Ubuntu**: el `.deb`, con `sudo apt install ./Drafty*.deb`.
+          - **Fedora**: el `.rpm`, con `sudo dnf install ./Drafty*.rpm`.
+          - **Otras distros**: el `.AppImage`, con permiso de ejecución.
+
+          Los paquetes de Linux son x86_64.
+          EOF
+          find files -type f -print0 | xargs -0 gh release create "${{ steps.version.outputs.tag }}" \
+            --target "$GITHUB_SHA" --title "Drafty ${{ steps.version.outputs.tag }}" --notes-file notes.md --generate-notes

@@ -9,6 +9,7 @@
     "start": "tauri dev --no-watch",
     "demo": "node scripts/demo.mjs",
     "dist": "tauri build",
+    "version": "node scripts/version.mjs",
     "typecheck": "tsc --noEmit",
     "format": "biome format --write && cargo fmt --manifest-path src-tauri/Cargo.toml",
     "lint": "npm run lint:ui && npm run lint:rust",
