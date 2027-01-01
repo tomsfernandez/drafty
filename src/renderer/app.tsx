@@ -28,6 +28,7 @@ import { AgentReviewDialog, Runs, useRuns } from './agents.tsx'
 import { ago, api, isMac, mod, onEvent } from './client.ts'
 import { Dialog, errText, n, usePersisted } from './common.tsx'
 import { canPreview, type DiffHandle, type DiffOptions, DiffView } from './diff.tsx'
+import { codeFont, FontSettings, useFonts } from './fonts.tsx'
 import { DECISION, type HomeState, PrRow, Repos } from './repos.tsx'
 import { Editor, Markdown, type Run } from './threads.tsx'
 
@@ -51,6 +52,7 @@ function App() {
   const [dialog, setDialog] = useState<'agent' | 'settings' | 'accounts' | null>(null)
   const [home, setHome] = usePersisted<HomeState>('home', { view: 'inbox', repo: null, state: 'open' })
   const dark = useDark(state?.settings.theme ?? 'system')
+  useFonts(state?.settings)
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light'
   }, [dark])
@@ -860,6 +862,7 @@ function Review({
                 options={options}
                 preview={rendered.on && canPreview(file.path)}
                 dark={dark}
+                font={{ family: codeFont(settings), size: settings.codeSize }}
                 startAt={startAt}
                 run={run}
               />
@@ -1256,6 +1259,7 @@ function SettingsDialog({
           <option value="dark">Dark</option>
         </select>
       </label>
+      <FontSettings settings={state.settings} save={save} />
       <label className="field">
         Editor
         <select value={state.settings.editor} onChange={e => save({ editor: e.target.value as Settings['editor'] })}>

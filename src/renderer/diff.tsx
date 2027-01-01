@@ -1,51 +1,15 @@
 import * as monaco from 'monaco-editor/editor/editor.api.js'
 import 'monaco-editor/features/register.all.js'
-import 'monaco-editor/basic-languages/monaco.contribution.js'
 import { type Ref, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { FileContents } from '../shared/api.ts'
 import { canPublishAt } from '../shared/patch.ts'
 import type { ChangedFile, PrRef, Side, Thread } from '../shared/types.ts'
 import { api, mod } from './client.ts'
+import { paint, setEditorTheme } from './syntax.ts'
 import { Editor, Markdown, type Run, ThreadView } from './threads.tsx'
 
 self.MonacoEnvironment = { getWorker: () => new Worker('editor.worker.js') }
-const diffColors = (dark: boolean): monaco.editor.IColors =>
-  dark
-    ? {
-        'scrollbarSlider.background': '#8a8d9433',
-        'editor.background': '#1e1f22',
-        'editorGutter.background': '#1e1f22',
-        'diffEditor.insertedLineBackground': '#2b5a3b55',
-        'diffEditor.insertedTextBackground': '#3d8f5a66',
-        'diffEditor.removedLineBackground': '#6b2f3355',
-        'diffEditor.removedTextBackground': '#a8434a66',
-        'diffEditor.unchangedRegionBackground': '#2b2d30',
-      }
-    : {
-        'scrollbarSlider.background': '#8a8d9433',
-        'editor.background': '#ffffff',
-        'diffEditor.insertedLineBackground': '#dcf3e2',
-        'diffEditor.insertedTextBackground': '#a9dfb8',
-        'diffEditor.removedLineBackground': '#fbe4e4',
-        'diffEditor.removedTextBackground': '#f3b7b7',
-        'diffEditor.unchangedRegionBackground': '#f2f3f5',
-      }
-monaco.editor.defineTheme('drafty-dark', { base: 'vs-dark', inherit: true, rules: [], colors: diffColors(true) })
-monaco.editor.defineTheme('drafty-light', { base: 'vs', inherit: true, rules: [], colors: diffColors(false) })
-
-function languageOf(path: string) {
-  const name = path.split('/').at(-1)!.toLowerCase()
-  if (/\.(json|jsonc|json5)$/.test(name)) return 'javascript'
-  return (
-    monaco.languages
-      .getLanguages()
-      .find(
-        l =>
-          l.filenames?.some(f => f.toLowerCase() === name) || l.extensions?.some(e => name.endsWith(e.toLowerCase())),
-      )?.id ?? 'plaintext'
-  )
-}
 
 /** Archivos que se pueden ver dibujados, además de como texto. */
 export const canPreview = (path: string) => /\.(md|mdx|markdown|mmd|mermaid)$/i.test(path)
@@ -90,6 +54,7 @@ export function DiffView({
   options,
   preview,
   dark,
+  font,
   startAt,
   run,
   ref,
@@ -104,6 +69,7 @@ export function DiffView({
   options: DiffOptions
   preview: boolean
   dark: boolean
+  font: { family: string; size: number }
   startAt: 'first' | 'last' | Thread
   run: Run
   ref: Ref<DiffHandle>
@@ -147,9 +113,6 @@ export function DiffView({
       readOnly: true,
       originalEditable: false,
       automaticLayout: true,
-      fontSize: 12.5,
-      lineHeight: 20,
-      fontFamily: '"JetBrains Mono", "SF Mono", Menlo, monospace',
       minimap: { enabled: false },
       scrollBeyondLastLine: false,
       glyphMargin: true,
@@ -213,7 +176,7 @@ export function DiffView({
   }, [openDraft])
 
   useEffect(() => {
-    monaco.editor.setTheme(dark ? 'drafty-dark' : 'drafty-light')
+    setEditorTheme(dark)
   }, [dark])
 
   // Un thread fuera de los hunks quedaría escondido en una zona colapsada.
@@ -228,6 +191,13 @@ export function DiffView({
       hideUnchangedRegions: { enabled: collapse, contextLineCount: 4, minimumLineCount: 6, revealLineCount: 20 },
     })
   }, [options, collapse])
+  useEffect(() => {
+    editor.current?.updateOptions({
+      fontFamily: font.family,
+      fontSize: font.size,
+      lineHeight: Math.round(font.size * 1.55),
+    })
+  }, [font.family, font.size])
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` resume qué archivo es; `file` cambia de identidad con cada sync
   useEffect(() => {
@@ -251,12 +221,12 @@ export function DiffView({
     const data = contents?.data,
       ed = editor.current
     if (!data || !ed || contents.key !== key) return
-    const old = ed.getModel(),
-      lang = languageOf(file.path)
-    ed.setModel({
-      original: monaco.editor.createModel(data.original, languageOf(file.oldPath)),
-      modified: monaco.editor.createModel(data.modified, lang),
-    })
+    const old = ed.getModel()
+    const original = monaco.editor.createModel(data.original, 'plaintext')
+    const modified = monaco.editor.createModel(data.modified, 'plaintext')
+    ed.setModel({ original, modified })
+    void paint(original, file.oldPath)
+    void paint(modified, file.path)
     old?.original.dispose()
     old?.modified.dispose()
     positioned.current = ''

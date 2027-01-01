@@ -74,7 +74,11 @@ export interface Reviewer {
   name: string
   installed: boolean
 }
-export type Focus = 'bugs' | 'security' | 'tests' | 'performance' | 'design'
+export interface Font {
+  name: string
+  mono: boolean
+}
+export type Focus = 'bugs' | 'security' | 'tests' | 'performance' | 'design' | 'diagram'
 export interface ReviewRequest {
   agents: string[]
   focus: Focus[]
@@ -154,6 +158,8 @@ export interface Api {
   context(ref: PrRef): Promise<ContextDocument[]>
   setContext(ref: PrRef, sources: string[]): Promise<ContextDocument[]>
   pickContext(folder: boolean): Promise<string | null>
+  /** Las fuentes instaladas. */
+  fonts(): Promise<Font[]>
   agentSetup(): Promise<AgentSetup>
   openExternal(url: string): Promise<void>
   copy(text: string): Promise<void>

@@ -388,6 +388,10 @@ pub struct Settings {
     pub reviewers: Vec<CustomReviewer>,
     pub editor: String,
     pub theme: String,
+    /// Fuentes instaladas en la máquina. Vacío: la de siempre.
+    pub ui_font: String,
+    pub code_font: String,
+    pub code_size: f64,
 }
 /// `command` corre en una shell: recibe el pedido por stdin y contesta por stdout.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -406,6 +410,9 @@ impl Default for Settings {
             reviewers: vec![],
             editor: "idea".into(),
             theme: "system".into(),
+            ui_font: String::new(),
+            code_font: String::new(),
+            code_size: 13.0,
         }
     }
 }

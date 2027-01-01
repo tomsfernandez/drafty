@@ -24,7 +24,10 @@ const HELP: &str = "drafty: code review comments for coding agents. All local, n
 
   --pr owner/repo#n   defaults to the PR of the current branch
   --as <name>         agent name (or DRAFTY_AGENT)
-  --json              JSON output";
+  --json              JSON output
+
+Bodies are Markdown, with ```mermaid diagrams. To draw a change, open the block with
+```diff mermaid and write one diagram as a unified diff (lines start with space, - or +).";
 
 #[derive(Default)]
 struct Args {

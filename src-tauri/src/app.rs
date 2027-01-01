@@ -820,6 +820,7 @@ async fn call(app: &Shared, method: &str, a: Value) -> Result<Value> {
             json!(app.set_context(&r.repo, sources).await?)
         }
         "pickContext" => json!(app.pick("Choose a document or a folder of docs", one(a)?).await),
+        "fonts" => json!(tokio::task::spawn_blocking(fonts).await?),
         "agentSetup" => app.agent_setup()?,
         "openExternal" => {
             let url: String = one(a)?;
@@ -897,6 +898,20 @@ async fn poll(app: Shared) {
             }
         }
     }
+}
+
+/// Las familias instaladas, por orden alfabético.
+fn fonts() -> Vec<Value> {
+    let mut db = fontdb::Database::new();
+    db.load_system_fonts();
+    let mut all: BTreeMap<String, bool> = BTreeMap::new();
+    for face in db.faces() {
+        // Las que empiezan con punto son internas de macOS.
+        if let Some((name, _)) = face.families.first().filter(|(n, _)| !n.starts_with('.')) {
+            *all.entry(name.clone()).or_default() |= face.monospaced;
+        }
+    }
+    all.into_iter().map(|(name, mono)| json!({ "name": name, "mono": mono })).collect()
 }
 
 fn theme(s: &Settings) -> Option<Theme> {

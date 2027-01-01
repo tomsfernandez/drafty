@@ -11,6 +11,7 @@ const FOCUS: [Focus, string][] = [
   ['tests', 'Tests'],
   ['performance', 'Performance'],
   ['design', 'Design'],
+  ['diagram', 'Draw the change'],
 ]
 const nameOf = (id: string) =>
   ({ claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini' })[id] ?? id.replace(/^custom:/, '')

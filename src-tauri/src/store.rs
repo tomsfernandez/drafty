@@ -191,6 +191,8 @@ impl Store {
         self.snapshot(r).context("This PR has not been synced yet")
     }
     pub fn save_snapshot(&self, s: &Snapshot) -> Result<()> {
+        // `ops` tiene que existir de antes: en Linux, lo que se crea junto con su carpeta no le llega al que la mira.
+        make_private_dir(&self.pr_dir(&s.item.pr).join("ops"))?;
         write_json(&self.pr_dir(&s.item.pr).join("snapshot.json"), s)?;
         self.render_markdown(&s.item.pr)
     }

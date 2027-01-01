@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { splitDiagram } from '../shared/diagram.ts'
 import { Dialog } from './common.tsx'
 
 interface Mermaid {
@@ -42,24 +43,79 @@ function render(source: string): Promise<string> {
   return next
 }
 
-/** Reemplaza los bloques ```mermaid de un Markdown ya dibujado. */
+const PIECES =
+  'g.node, g.cluster, g.edge, g.transition, g.edgeLabel, g.participant, g.message, g.note, .mindmap-node, .mindmap-edges > path'
+/** Las piezas de un diagrama, con algo que las identifica aunque Mermaid las haya movido o renumerado. */
+function pieces(svg: SVGSVGElement): [string, Element][] {
+  const keyed = (selector: string) =>
+    [...svg.querySelectorAll(selector)].flatMap((e): [string, Element][] => {
+      const text = (e.textContent ?? '').replace(/\s+/g, ' ').trim()
+      const id = e.matches('.edgeLabel') ? '' : (e.getAttribute('data-ast') ?? e.getAttribute('data-id') ?? '')
+      return id || text ? [[`${e.tagName} ${id} ${text}`, e]] : []
+    })
+  const found = keyed(PIECES)
+  return found.length ? found : keyed('text') // en los otros tipos de diagrama, al menos los textos
+}
+function mark(svg: SVGSVGElement, other: SVGSVGElement, name: string) {
+  const left = new Map<string, number>()
+  for (const [key] of pieces(other)) left.set(key, (left.get(key) ?? 0) + 1)
+  for (const [key, e] of pieces(svg)) {
+    const n = left.get(key) ?? 0
+    if (n) left.set(key, n - 1)
+    else e.classList.add(name)
+  }
+}
+const parse = (svg: string) => {
+  const box = document.createElement('div')
+  box.innerHTML = svg
+  return box.querySelector('svg')!
+}
+
+interface Panel {
+  title: string
+  svg: string
+}
+async function drawDiff(text: string): Promise<Panel[]> {
+  const { before, after } = splitDiagram(text)
+  if (before === null) return [{ title: 'New', svg: await render(after) }]
+  const [a, b] = [parse(await render(before)), parse(await render(after))]
+  mark(a, b, 'gone')
+  mark(b, a, 'new')
+  return [
+    { title: 'Before', svg: a.outerHTML },
+    { title: 'After', svg: b.outerHTML },
+  ]
+}
+const drawOne = async (source: string): Promise<Panel[]> => [{ title: '', svg: await render(source) }]
+
+/** Reemplaza los bloques ```mermaid y ```diff mermaid de un Markdown ya dibujado. */
 export function drawDiagrams(root: HTMLElement) {
-  const codes = [...root.querySelectorAll<HTMLElement>('pre > code.language-mermaid')]
+  const codes = [...root.querySelectorAll<HTMLElement>('pre > code[class*="language-mermaid"]')]
   if (!codes.length) return
   let live = true
   const boxes = codes.map(code => {
     const source = code.textContent ?? '',
       pre = code.parentElement!,
-      box = document.createElement('button')
-    box.className = 'diagram'
-    box.title = 'Open diagram'
-    box.setAttribute('aria-label', 'Open diagram')
-    box.onclick = () => openViewer(source)
+      isDiff = code.classList.contains('language-mermaid-diff'),
+      box = document.createElement('div')
+    box.className = isDiff ? 'diagrams diagram-diff' : 'diagrams'
+    const panels = () => (isDiff ? drawDiff(source) : drawOne(source))
     const draw = () =>
-      render(source).then(
-        svg => {
+      panels().then(
+        all => {
           if (!live) return
-          box.innerHTML = svg
+          box.replaceChildren(
+            ...all.map(({ title, svg }, i) => {
+              const button = document.createElement('button')
+              button.className = 'diagram'
+              button.title = 'Open diagram'
+              button.setAttribute('aria-label', `Open diagram${title && `: ${title}`}`)
+              button.innerHTML = svg
+              if (title) button.prepend(Object.assign(document.createElement('b'), { textContent: title }))
+              button.onclick = () => openViewer(title || 'Diagram', async () => (await panels())[i].svg)
+              return button
+            }),
+          )
           if (pre.isConnected) pre.replaceWith(box)
         },
         e => {
@@ -83,13 +139,14 @@ export function drawDiagrams(root: HTMLElement) {
   }
 }
 
-function openViewer(source: string) {
+function openViewer(title: string, draw: () => Promise<string>) {
   const host = document.createElement('div')
   document.body.append(host)
   const root = createRoot(host)
   root.render(
     <Viewer
-      source={source}
+      title={title}
+      draw={draw}
       onClose={() => {
         root.unmount()
         host.remove()
@@ -99,7 +156,7 @@ function openViewer(source: string) {
 }
 
 /** Diagrama a pantalla completa: rueda o botones para el zoom, arrastrar para moverse. */
-function Viewer({ source, onClose }: { source: string; onClose: () => void }) {
+function Viewer({ title, draw, onClose }: { title: string; draw: () => Promise<string>; onClose: () => void }) {
   const [svg, setSvg] = useState('')
   const [zoom, setZoom] = useState(1)
   const [size, setSize] = useState({ width: 0, height: 0 })
@@ -108,8 +165,8 @@ function Viewer({ source, onClose }: { source: string; onClose: () => void }) {
   const drag = useRef<{ x: number; y: number } | null>(null)
   // biome-ignore lint/correctness/useExhaustiveDependencies: `onClose` es nuevo en cada render
   useEffect(() => {
-    void render(source).then(setSvg, onClose)
-  }, [source])
+    void draw().then(setSvg, onClose)
+  }, [draw])
   // biome-ignore lint/correctness/useExhaustiveDependencies: mide el `svg` ya dibujado
   useEffect(() => {
     const box = area.current!.querySelector('svg')?.viewBox.baseVal
@@ -133,7 +190,7 @@ function Viewer({ source, onClose }: { source: string; onClose: () => void }) {
     return () => el.removeEventListener('wheel', wheel)
   }, [by])
   return (
-    <Dialog title="Diagram" wide onClose={onClose}>
+    <Dialog title={title} wide onClose={onClose}>
       <div className="row viewer-tools">
         <button aria-label="Zoom out" onClick={() => by(0.8)}>
           −

@@ -11,6 +11,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use crate::agent::{Filter, list_threads, propose_comment, resolve_pr, wait_for_pending};
+use crate::review::DIAGRAM_DIFF;
 use crate::store::{Store, clean_agent_name};
 use crate::types::*;
 
@@ -207,7 +208,7 @@ pub fn run(store: Store) -> Result<()> {
                     &id,
                     json!({
                         "protocolVersion": VERSIONS.iter().find(|v| **v == asked).unwrap_or(&VERSIONS[0]),
-                        "capabilities": { "tools": {} }, "instructions": INSTRUCTIONS,
+                        "capabilities": { "tools": {} }, "instructions": format!("{INSTRUCTIONS}\n{DIAGRAM_DIFF}"),
                         "serverInfo": { "name": "drafty", "version": env!("CARGO_PKG_VERSION") },
                     }),
                 ));

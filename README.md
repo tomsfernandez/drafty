@@ -96,6 +96,28 @@ drafty wait                       # se queda esperando el próximo comentario
 
 Los bloques ` ```mermaid ` se dibujan en la descripción y en los comentarios. En los archivos Markdown y `.mmd` del diff, **Preview** (o **P**) muestra el antes y el después ya dibujados. Con un click el diagrama se abre en grande, con zoom.
 
+### Diffs de diagramas
+
+Un agente puede dibujar qué cambia con un bloque ` ```diff mermaid `: un solo diagrama, escrito como un diff. Drafty muestra el antes y el después, con lo que se va en rojo y lo que entra en verde; en GitHub se lee como un diff con colores.
+
+````markdown
+```diff mermaid
+ flowchart LR
+   API --> Service
+-  Service --> Gateway
++  Service --> Retry
++  Retry -->|timeout| Gateway
+```
+````
+
+Los agentes ya saben el formato: pedíselo en un comentario, o tildá **Draw the change** en Agent review. También lo podés escribir vos.
+
+## Código y fuentes
+
+El código se colorea con las gramáticas de VS Code: más de 200 lenguajes, que se detectan por el nombre del archivo, la extensión o la primera línea. Vale también para los bloques de código de los comentarios.
+
+En **Settings** elegís la fuente de la interfaz y la del código, entre las que tengas instaladas, y el tamaño del código.
+
 ## Cómo funciona
 
 ```

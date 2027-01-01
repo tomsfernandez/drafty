@@ -75,6 +75,9 @@ pub struct Outcome {
     pub skipped: usize,
 }
 
+/// Cómo escribe un agente un diagrama que muestra un cambio. Lo dibuja `mermaid.tsx`.
+pub const DIAGRAM_DIFF: &str = "To show how a structure or a flow changes, use a fenced block whose info string is `diff mermaid`: one Mermaid diagram written as a unified diff. Lines to keep start with a space, removed lines with -, added lines with +, and the diagram type is a line to keep. Drafty draws it before and after with the changes highlighted; GitHub shows a colored diff. Example:\n```diff mermaid\n flowchart LR\n   API --> Service\n-  Service --> Gateway\n+  Service --> Retry\n+  Retry -->|timeout| Gateway\n```";
+
 fn prompt(s: &Snapshot, req: &Request, docs: &[String]) -> String {
     let focus: Vec<&str> = req
         .focus
@@ -86,6 +89,9 @@ fn prompt(s: &Snapshot, req: &Request, docs: &[String]) -> String {
                 "tests" => "- Tests: changed behavior without coverage, tests that can't fail, missing edge cases.",
                 "performance" => "- Performance: needless queries or work on hot paths, unbounded growth.",
                 "design" => "- Design: duplication, leaky abstractions, needless complexity, names that mislead.",
+                "diagram" => {
+                    "- Diagram: besides any problems, add exactly one comment that draws how this change alters the structure or the flow, on the changed line that represents it best."
+                }
                 _ => return None,
             })
         })
@@ -113,7 +119,7 @@ fn prompt(s: &Snapshot, req: &Request, docs: &[String]) -> String {
     }
     out + &format!(
         "\nReport only problems introduced by this change that its author would want to fix. No praise, no restating the diff, no style nits a linter would catch. An empty list is a good answer.\n\
-         Each comment: what is wrong, when it fails, and how to fix it, in a few sentences. Write in the language of the PR description.\n\n\
+         Each comment: what is wrong, when it fails, and how to fix it, in a few sentences. Write in the language of the PR description. {DIAGRAM_DIFF}\n\n\
          Answer with only this JSON, no other text:\n\
          {{\"summary\": \"one or two sentences\", \"comments\": [{{\"file\": \"path from the repository root\", \"line\": 42, \"start_line\": 40, \"body\": \"Markdown\"}}]}}\n\
          \"line\" is a line number in the new version of the file and should be a line that appears in the diff. \"start_line\" is optional, for ranges. \"file\" must be one of the {} changed files.\n",

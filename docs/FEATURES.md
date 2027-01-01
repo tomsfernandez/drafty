@@ -42,6 +42,7 @@ Un [estudio sobre el review de IntelliJ](https://arxiv.org/abs/2306.06956) encon
 - Notificación cuando responde el agente.
 - Pedir un review a varios agentes a la vez, con lo que encuentran como propuestas para aceptar o descartar.
 - Links de contexto por proyecto para los agentes.
+- Diffs de diagramas: un agente dibuja el antes y el después de lo que cambia.
 - Diagramas de Mermaid y vista previa de Markdown, antes y después.
 
 ## Qué haría después, en orden

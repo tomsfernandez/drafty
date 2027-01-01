@@ -1,14 +1,28 @@
 import DOMPurify from 'dompurify'
-import { marked } from 'marked'
+import { Marked } from 'marked'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Comment, PrRef, Thread } from '../shared/types.ts'
 import { ago, api, mod } from './client.ts'
 import { drawDiagrams } from './mermaid.tsx'
+import { paintCode } from './syntax.ts'
+
+const marked = new Marked({
+  gfm: true,
+  breaks: true,
+  renderer: {
+    // GitHub pinta este bloque como un diff común, porque solo mira la primera palabra.
+    code({ text, lang }) {
+      if (!/^(diff\s+mermaid|mermaid[-\s]diff)\b/.test(lang ?? '')) return false
+      const safe = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      return `<pre><code class="language-mermaid-diff">${safe}</code></pre>`
+    },
+  },
+})
 
 export function Markdown({ text }: { text: string }) {
   const html = useMemo(
     () =>
-      DOMPurify.sanitize(marked.parse(text, { async: false, gfm: true, breaks: true }), {
+      DOMPurify.sanitize(marked.parse(text, { async: false }), {
         FORBID_TAGS: ['style', 'form', 'input'],
         FORBID_ATTR: ['style'],
       }),
@@ -16,7 +30,10 @@ export function Markdown({ text }: { text: string }) {
   )
   const ref = useRef<HTMLDivElement>(null)
   // biome-ignore lint/correctness/useExhaustiveDependencies: dibuja sobre el `html` ya puesto en la página
-  useEffect(() => drawDiagrams(ref.current!), [html])
+  useEffect(() => {
+    paintCode(ref.current!)
+    return drawDiagrams(ref.current!)
+  }, [html])
   // biome-ignore lint/security/noDangerouslySetInnerHtml: saneado con DOMPurify más arriba
   return useMemo(() => <div ref={ref} className="md" dangerouslySetInnerHTML={{ __html: html }} />, [html])
 }

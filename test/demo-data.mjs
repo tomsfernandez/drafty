@@ -107,6 +107,22 @@ export async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
       '# Cobros\n\n```mermaid\nflowchart LR\n  API --> Gateway\n```\n',
       '# Cobros\n\nUn cobro nunca se hace dos veces: todos los intentos llevan la misma clave.\n\n```mermaid\nflowchart LR\n  API --> Retry --> Gateway\n  Gateway -- timeout --> Retry\n```\n',
     ),
+    file(
+      'web/Checkout.tsx',
+      'export function Checkout({ total }: Props) {\n  return <button>Pay {total}</button>\n}\n',
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: es el código del ejemplo
+      'export function Checkout({ total, retrying }: Props) {\n  // Mientras reintenta no se puede volver a cobrar.\n  return (\n    <button className="pay" disabled={retrying}>\n      {retrying ? \'Retrying…\' : `Pay ${total}`}\n    </button>\n  )\n}\n',
+    ),
+    file(
+      'config/retry.toml',
+      '',
+      '# Reintentos de cobro\n[retry]\nmax_attempts = 3\nbase_delay = "100ms"\nretry_on = ["timeout"]\n',
+    ),
+    file(
+      'tools/report.py',
+      'def total(orders):\n    return sum(o.price for o in orders)\n',
+      'from dataclasses import dataclass\n\n\ndef total(orders: list["Order"]) -> float:\n    """Suma lo cobrado."""\n    return sum(o.price * o.quantity for o in orders)\n',
+    ),
   ],
 }
 export function seed(gh) {

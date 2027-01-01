@@ -17,7 +17,7 @@ writeFileSync(
   `await new Promise(r => setTimeout(r, 4000))
 console.log(JSON.stringify({ summary: 'The retry can charge a customer twice.', comments: [
   { file: 'src/payments/service.ts', line: 15, body: '\`randomUUID()\` runs inside the retry callback, so every attempt gets a **new** idempotency key and the gateway can charge twice. Create the key once, before \`withRetry\`.' },
-  { file: 'src/payments/retry.ts', line: 9, body: 'Without jitter, clients that failed together retry together.\\n\\n\`\`\`mermaid\\nsequenceDiagram\\n  Clients->>Gateway: charge (all at once)\\n  Gateway-->>Clients: timeout\\n  Clients->>Gateway: retry (all at once)\\n\`\`\`' }] }))
+  { file: 'src/payments/retry.ts', line: 9, body: 'Without jitter, clients that failed together retry together.\\n\\n\`\`\`diff mermaid\\n flowchart LR\\n   API --> Service\\n-  Service --> Gateway\\n+  Service --> Retry\\n+  Retry -->|with jitter| Gateway\\n   Service --> Audit\\n\`\`\`' }] }))
 `,
 )
 writeFileSync(

@@ -215,4 +215,8 @@ export interface Settings {
   reviewers: { name: string; command: string }[]
   editor: 'idea' | 'vscode' | 'cursor'
   theme: 'system' | 'light' | 'dark'
+  /** Fuentes instaladas en la máquina. Vacío: la de siempre. */
+  uiFont: string
+  codeFont: string
+  codeSize: number
 }
