@@ -2,8 +2,8 @@ mod common;
 use common::*;
 use drafty_core::github::ReviewEvent;
 use drafty_core::patch::{can_publish_at, relocate};
-use drafty_core::sync::Sources;
 use drafty_core::store::{Mode, root_in, split_agent_marker};
+use drafty_core::sync::Sources;
 use drafty_core::types::*;
 use serde_json::json;
 
@@ -16,11 +16,23 @@ fn refs_and_commentable_ranges() {
     let ghe = PrRef::parse("https://GHE.corp.com:8443/acme/shop/pull/7/files#x").unwrap();
     assert_eq!(ghe.repo.host.as_deref(), Some("ghe.corp.com:8443"));
     assert_eq!(PrRef::parse(&ghe.key()), Some(ghe));
-    let f = |patch: &str| ChangedFile { path: "a".into(), old_path: "a".into(), status: FileStatus::Modified, additions: 0, deletions: 0, patch: Some(patch.into()), viewed: false, version: None };
+    let f = |patch: &str| ChangedFile {
+        path: "a".into(),
+        old_path: "a".into(),
+        status: FileStatus::Modified,
+        additions: 0,
+        deletions: 0,
+        patch: Some(patch.into()),
+        viewed: false,
+        version: None,
+    };
     let two = f("@@ -1,3 +1,3 @@\n@@ -10,3 +10,3 @@");
     assert!(can_publish_at(&two, Side::Right, 3, Some(1)));
     assert!(!can_publish_at(&two, Side::Right, 10, Some(3)) && !can_publish_at(&two, Side::Right, 6, None));
-    assert!(can_publish_at(&f("@@ -0,0 +1 @@\n+x"), Side::Right, 1, None) && !can_publish_at(&f("@@ -0,0 +1 @@\n+x"), Side::Left, 0, None));
+    assert!(
+        can_publish_at(&f("@@ -0,0 +1 @@\n+x"), Side::Right, 1, None)
+            && !can_publish_at(&f("@@ -0,0 +1 @@\n+x"), Side::Left, 0, None)
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -176,7 +188,10 @@ async fn viewed_and_resolve_are_synced() {
 #[tokio::test(flavor = "multi_thread")]
 async fn third_party_chats_in_someone_elses_pr_are_not_for_the_agent() {
     let t = Setup::new().await;
-    t.gh.js("globalThis.th = gh.addThread({ path: 'src/a.ts', side: 'RIGHT', line: 2, body: 'hola' }, 'PRR_x', 'marcos')").await;
+    t.gh.js(
+        "globalThis.th = gh.addThread({ path: 'src/a.ts', side: 'RIGHT', line: 2, body: 'hola' }, 'PRR_x', 'marcos')",
+    )
+    .await;
     t.sync().await;
     assert_eq!(t.cli_json(&["list"]), json!([]));
     assert_eq!(t.cli_json(&["list", "--open"]).as_array().unwrap().len(), 1);
@@ -214,7 +229,10 @@ fn what_the_previous_name_saved_and_published_still_counts() {
     write(&home, ".cotejo/settings.json", "{}");
     assert_eq!(root_in(&home), home.join(".drafty"));
     assert!(home.join(".drafty/settings.json").exists() && !home.join(".cotejo").exists());
-    assert_eq!(split_agent_marker("ok\n\n<sub>🤖 claude vía Cotejo</sub>\n<!-- cotejo:agent=claude -->"), ("ok".into(), Some("claude".into())));
+    assert_eq!(
+        split_agent_marker("ok\n\n<sub>🤖 claude vía Cotejo</sub>\n<!-- cotejo:agent=claude -->"),
+        ("ok".into(), Some("claude".into()))
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -222,11 +240,17 @@ async fn lists_repos_and_searches_their_prs() {
     let t = Setup::new().await;
     let gh = t.syncer.sources.github(&t.pr.repo).unwrap();
     let (repos, error) = gh.repos().await.unwrap();
-    assert_eq!(repos.iter().map(|r| (r.repo.key(), r.open_prs)).collect::<Vec<_>>(), [("acme/shop".into(), 1), ("acme/website".into(), 0), ("tom/dotfiles".into(), 0)]);
+    assert_eq!(
+        repos.iter().map(|r| (r.repo.key(), r.open_prs)).collect::<Vec<_>>(),
+        [("acme/shop".into(), 1), ("acme/website".into(), 0), ("tom/dotfiles".into(), 0)]
+    );
     assert!(error.is_none());
     t.gh.js("db.sso = true").await;
     let (repos, error) = gh.repos().await.unwrap();
-    assert!(repos.len() == 3 && error.unwrap().message.contains("SAML"), "una organización con SSO no esconde el resto");
+    assert!(
+        repos.len() == 3 && error.unwrap().message.contains("SAML"),
+        "una organización con SSO no esconde el resto"
+    );
     gh.find_repos("oss/shop is:x").await.unwrap();
     assert_eq!(t.gh.js("return db.searches.at(-1)").await, "user:oss shopisx in:name fork:true");
     let (items, total) = gh.search_count("is:pr repo:acme/shop ").await.unwrap();
@@ -240,6 +264,9 @@ async fn an_expired_gh_token_is_renewed_once() {
     t.gh.js("db.token = 'new'").await;
     let gh = t.syncer.sources.github(&t.pr.repo).unwrap();
     assert!(gh.viewer().await.is_err());
-    assert!(gh.clone().renewing(|| async { Some("x".to_string()) }.boxed()).viewer().await.is_err(), "el mismo token no se reintenta");
+    assert!(
+        gh.clone().renewing(|| async { Some("x".to_string()) }.boxed()).viewer().await.is_err(),
+        "el mismo token no se reintenta"
+    );
     assert_eq!(gh.renewing(|| async { Some("new".to_string()) }.boxed()).viewer().await.unwrap(), "tom");
 }

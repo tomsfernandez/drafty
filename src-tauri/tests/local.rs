@@ -26,7 +26,17 @@ fn repos() -> Repos {
     std::fs::create_dir_all(root.join("code")).unwrap();
     git(&origin, &["init", "-q", "-b", "main"]);
     git(&origin, &["config", "uploadpack.allowAnySHA1InWant", "true"]);
-    let base = commit(&origin, &[("a.ts", "one\ntwo\n"), ("old name.ts", "x1\nx2\nx3\nx4\n"), ("ñandú.ts", "a\n"), ("AGENTS.md", "reglas\n"), (".claude/settings.json", "{}")], "base");
+    let base = commit(
+        &origin,
+        &[
+            ("a.ts", "one\ntwo\n"),
+            ("old name.ts", "x1\nx2\nx3\nx4\n"),
+            ("ñandú.ts", "a\n"),
+            ("AGENTS.md", "reglas\n"),
+            (".claude/settings.json", "{}"),
+        ],
+        "base",
+    );
     git(&origin, &["checkout", "-qb", "feature"]);
     let first = commit(&origin, &[("a.ts", "one\nTWO\n")], "primero");
     // Un "ssh" que corre el comando acá mismo, configurado como quien usa otra clave para el trabajo.
@@ -34,7 +44,19 @@ fn repos() -> Repos {
     std::fs::write(&ssh, "#!/bin/sh\nfor last; do :; done\neval \"$last\"\n").unwrap();
     std::fs::set_permissions(&ssh, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     let ssh = ssh.to_str().unwrap();
-    git(&root, &["-c", &format!("core.sshCommand={ssh}"), "clone", "-q", "-b", "feature", &format!("ssh://git@github.com{}", origin.display()), clone.to_str().unwrap()]);
+    git(
+        &root,
+        &[
+            "-c",
+            &format!("core.sshCommand={ssh}"),
+            "clone",
+            "-q",
+            "-b",
+            "feature",
+            &format!("ssh://git@github.com{}", origin.display()),
+            clone.to_str().unwrap(),
+        ],
+    );
     git(&clone, &["config", "core.sshCommand", ssh]);
     let head = commit(&origin, &[("a.ts", "one\nTWO\nthree\n")], "segundo");
     Repos { root, clone, base, first, head }
@@ -44,10 +66,19 @@ fn repos() -> Repos {
 fn remotes_over_ssh_https_ports_aliases_and_on_prem() {
     let one = |u: &str| parse_remotes(&format!("origin\t{u} (fetch)\norigin\t{u} (push)\n")).remove(0);
     let repo = pr().repo;
-    for u in ["git@github.com:acme/shop.git", "https://github.com/acme/shop", "https://tom:x@github.com/acme/shop.git", "ssh://git@ssh.github.com:443/acme/shop.git"] {
+    for u in [
+        "git@github.com:acme/shop.git",
+        "https://github.com/acme/shop",
+        "https://tom:x@github.com/acme/shop.git",
+        "ssh://git@ssh.github.com:443/acme/shop.git",
+    ] {
         assert_eq!(one(u).repo, repo, "{u}");
     }
-    for (u, host) in [("git@ghe.corp.com:acme/shop.git", "ghe.corp.com"), ("ssh://git@ghe.corp.com:2222/acme/shop.git", "ghe.corp.com"), ("https://ghe.corp.com:8443/acme/shop.git", "ghe.corp.com:8443")] {
+    for (u, host) in [
+        ("git@ghe.corp.com:acme/shop.git", "ghe.corp.com"),
+        ("ssh://git@ghe.corp.com:2222/acme/shop.git", "ghe.corp.com"),
+        ("https://ghe.corp.com:8443/acme/shop.git", "ghe.corp.com:8443"),
+    ] {
         assert_eq!(one(u).repo.host.as_deref(), Some(host), "{u}");
     }
     assert!(match_remote(&[one("git@trabajo:acme/shop.git")], &repo).is_some(), "alias de ssh");
@@ -74,21 +105,34 @@ async fn github_enterprise_has_its_own_api_and_folder() {
 #[tokio::test]
 async fn finds_the_repos_in_a_folder() {
     let dir = Tmp::new();
-    for (d, url) in [("work/shop", "git@ghe.corp.com:Acme/Shop.git"), ("oss/lib", "https://github.com/o/lib"), ("node_modules/x", "https://github.com/no/no")] {
+    for (d, url) in [
+        ("work/shop", "git@ghe.corp.com:Acme/Shop.git"),
+        ("oss/lib", "https://github.com/o/lib"),
+        ("node_modules/x", "https://github.com/no/no"),
+    ] {
         let d = dir.join(d);
         std::fs::create_dir_all(&d).unwrap();
         git(&d, &["init", "-q"]);
         git(&d, &["remote", "add", "origin", url]);
     }
     let path = |d: &str| dir.join(d).to_str().unwrap().to_string();
-    assert_eq!(find_checkouts(&dir).await.into_iter().collect::<Vec<_>>(), [("ghe.corp.com/acme/shop".to_string(), path("work/shop")), ("o/lib".to_string(), path("oss/lib"))]);
+    assert_eq!(
+        find_checkouts(&dir).await.into_iter().collect::<Vec<_>>(),
+        [("ghe.corp.com/acme/shop".to_string(), path("work/shop")), ("o/lib".to_string(), path("oss/lib"))]
+    );
 }
 
 #[tokio::test]
 async fn fetches_missing_commits_without_touching_branch_refs_or_files() {
     let (r, repo) = (repos(), pr().repo);
     write(&r.clone, "a.ts", "sin guardar\n");
-    let state = || [git(&r.clone, &["for-each-ref"]), git(&r.clone, &["status", "--porcelain"]), git(&r.clone, &["rev-parse", "HEAD"])];
+    let state = || {
+        [
+            git(&r.clone, &["for-each-ref"]),
+            git(&r.clone, &["status", "--porcelain"]),
+            git(&r.clone, &["rev-parse", "HEAD"]),
+        ]
+    };
     let (before, c) = (state(), Checkout::new(&r.clone));
     assert_eq!(tokio::join!(c.ensure(&repo, &r.head), c.ensure(&repo, &r.head)), (true, true));
     assert_eq!(c.content(&r.head, "a.ts").await.unwrap(), "one\nTWO\nthree\n");
@@ -111,13 +155,23 @@ async fn local_changes_behind_uncommitted_new_renamed_and_committed() {
     std::fs::remove_file(r.clone.join("ñandú.ts")).unwrap();
     let l = c.local_changes(&repo, "feature", &r.head).await.unwrap().remove(0);
     assert_eq!(l.base, r.head);
-    let got: Vec<_> = l.files.iter().map(|f| (f.status, f.old_path.as_str(), f.path.as_str(), f.additions, f.deletions)).collect();
-    assert_eq!(got, [
-        (FileStatus::Modified, "a.ts", "a.ts", 1, 1), (FileStatus::Renamed, "old name.ts", "new name.ts", 0, 0),
-        (FileStatus::Removed, "ñandú.ts", "ñandú.ts", 0, 1), (FileStatus::Added, "nuevo.ts", "nuevo.ts", 2, 0),
-    ]);
+    let got: Vec<_> =
+        l.files.iter().map(|f| (f.status, f.old_path.as_str(), f.path.as_str(), f.additions, f.deletions)).collect();
+    assert_eq!(
+        got,
+        [
+            (FileStatus::Modified, "a.ts", "a.ts", 1, 1),
+            (FileStatus::Renamed, "old name.ts", "new name.ts", 0, 0),
+            (FileStatus::Removed, "ñandú.ts", "ñandú.ts", 0, 1),
+            (FileStatus::Added, "nuevo.ts", "nuevo.ts", 2, 0),
+        ]
+    );
     commit(&r.clone, &[], "fix");
-    assert_eq!(c.local_changes(&repo, "feature", &r.head).await.unwrap()[0].files.len(), 4, "un commit sin pushear también cuenta");
+    assert_eq!(
+        c.local_changes(&repo, "feature", &r.head).await.unwrap()[0].files.len(),
+        4,
+        "un commit sin pushear también cuenta"
+    );
     std::os::unix::fs::symlink("/etc/hostname", r.clone.join("link")).unwrap();
     assert_eq!(read_worktree(&r.clone, "link").unwrap(), "/etc/hostname");
     assert!(read_worktree(&r.clone, "../ssh").is_err());
@@ -135,13 +189,32 @@ async fn lists_worktrees_and_relates_the_agents_one() {
     write(&agent, "b.ts", "");
     let list = c.worktrees().await.unwrap();
     let got: Vec<_> = list.iter().map(|w| (PathBuf::from(&w.dir), w.branch.as_deref(), w.main, w.dirty)).collect();
-    assert_eq!(got, [(r.clone.clone(), Some("feature"), true, 0), (agent.clone(), Some("claude/fix"), false, 2), (other.clone(), None, false, 0)]);
+    assert_eq!(
+        got,
+        [
+            (r.clone.clone(), Some("feature"), true, 0),
+            (agent.clone(), Some("claude/fix"), false, 2),
+            (other.clone(), None, false, 0)
+        ]
+    );
     assert_eq!(list[0].message, "segundo");
-    let local: Vec<_> = c.local_changes(&repo, "feature", &r.head).await.unwrap().iter().map(|l| (PathBuf::from(&l.dir), l.files.len())).collect();
+    let local: Vec<_> = c
+        .local_changes(&repo, "feature", &r.head)
+        .await
+        .unwrap()
+        .iter()
+        .map(|l| (PathBuf::from(&l.dir), l.files.len()))
+        .collect();
     assert_eq!(local, [(r.clone.clone(), 0), (agent.clone(), 2)]);
     let home = Tmp::new();
     let store = Store::new(home.0.clone());
-    let item = PrListItem { pr: pr(), head_ref: "feature".into(), head_sha: r.head.clone(), state: "OPEN".into(), ..Default::default() };
+    let item = PrListItem {
+        pr: pr(),
+        head_ref: "feature".into(),
+        head_sha: r.head.clone(),
+        state: "OPEN".into(),
+        ..Default::default()
+    };
     store.save_snapshot(&Snapshot { item, ..Default::default() }).unwrap();
     assert_eq!(resolve_pr(&store, &r.clone, None).unwrap(), pr());
     assert_eq!(resolve_pr(&store, &agent, None).unwrap(), pr());
@@ -198,7 +271,12 @@ echo '{{"summary":"Casi","comments":[{{"file":"a.ts","line":2,"body":"falta un c
 
     let (snap, before) = (t.store.snapshot(&t.pr).unwrap(), git(&r.clone, &["status", "--porcelain"]));
     let ws = Workspace::prepare(&t.store, &snap, &Checkout::new(&r.clone), &docs).await.unwrap();
-    let ask = |agent: &str| (agent.to_string(), Request { focus: vec!["bugs".into()], notes: "mirá los reintentos".into(), ..Default::default() });
+    let ask = |agent: &str| {
+        (
+            agent.to_string(),
+            Request { focus: vec!["bugs".into()], notes: "mirá los reintentos".into(), ..Default::default() },
+        )
+    };
     let ((mio, req), (roto, _)) = (ask("custom:mio"), ask("custom:roto"));
     let (ok, failed) = tokio::join!(run(&t.store, &snap, &ws, &mio, &req), run(&t.store, &snap, &ws, &roto, &req));
     let ok = ok.unwrap();
@@ -208,10 +286,18 @@ echo '{{"summary":"Casi","comments":[{{"file":"a.ts","line":2,"body":"falta un c
 
     let read = |x: &str| std::fs::read_to_string(format!("{}.{x}", seen.display())).unwrap();
     assert!(read("prompt").contains("mirá los reintentos") && read("prompt").contains("Correctness"));
-    assert!(read("files").contains("+three") && read("files").contains("máximo 3 reintentos") && read("files").contains("reglas"));
+    assert!(
+        read("files").contains("+three")
+            && read("files").contains("máximo 3 reintentos")
+            && read("files").contains("reglas")
+    );
     assert!(!read("ls").contains(".claude"), "la configuración de agentes del repo no se ejecuta");
-    let threads: Vec<_> = t.store.threads(&t.pr).iter().map(|x| (x.line, x.visibility, x.comments[0].author.clone())).collect();
-    assert_eq!(threads, [(Some(2), Visibility::Proposed, Author::agent("mio")), (Some(99), Visibility::Local, Author::agent("mio"))]);
+    let threads: Vec<_> =
+        t.store.threads(&t.pr).iter().map(|x| (x.line, x.visibility, x.comments[0].author.clone())).collect();
+    assert_eq!(
+        threads,
+        [(Some(2), Visibility::Proposed, Author::agent("mio")), (Some(99), Visibility::Local, Author::agent("mio"))]
+    );
     assert_eq!(run(&t.store, &snap, &ws, &mio, &req).await.unwrap().comments, 0, "pedirlo de nuevo no duplica");
     assert_eq!(git(&r.clone, &["status", "--porcelain"]), before, "el repo de la persona no se toca");
     drop(ws);

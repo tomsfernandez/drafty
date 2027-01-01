@@ -4,30 +4,30 @@ Relevado en diciembre de 2026. La documentación de JetBrains no se pudo abrir c
 
 ## Lo que hace bueno al review de IntelliJ
 
-| Feature | Drafty |
-|---|---|
-| Lista de PRs con filtros | Sí: por repo y estado, con la búsqueda de GitHub (`author:`, `label:`…), más un inbox |
-| Árbol de archivos con carpetas compactadas, color por estado y "visto" | Sí, y "visto" se sincroniza con GitHub |
-| Diff lado a lado o unificado, resaltado por palabra, ignorar espacios, colapsar lo que no cambió | Sí |
-| F7 / ⇧F7 entre cambios, saltando de archivo | Sí |
-| Comentarios en el margen, por rango, con draft y sugerencias | Sí |
-| Timeline del PR y ver un commit solo | Sí. El commit solo es de lectura |
-| Enviar: comentar, aprobar o pedir cambios | Sí |
-| Navegar el código: ir a definición, usos | **No.** Es la gran ventaja del IDE |
-| Checkout del branch y review dentro del editor | A medias: lee tu repo local, lista worktrees y abre la línea en el IDE. No cambia de branch por vos |
-| Merge, reviewers y labels | **No** |
-| Editar o borrar comentarios ya publicados | **No** |
+| Feature                                                                                          | Drafty                                                                                              |
+| ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
+| Lista de PRs con filtros                                                                         | Sí: por repo y estado, con la búsqueda de GitHub (`author:`, `label:`…), más un inbox               |
+| Árbol de archivos con carpetas compactadas, color por estado y "visto"                           | Sí, y "visto" se sincroniza con GitHub                                                              |
+| Diff lado a lado o unificado, resaltado por palabra, ignorar espacios, colapsar lo que no cambió | Sí                                                                                                  |
+| F7 / ⇧F7 entre cambios, saltando de archivo                                                      | Sí                                                                                                  |
+| Comentarios en el margen, por rango, con draft y sugerencias                                     | Sí                                                                                                  |
+| Timeline del PR y ver un commit solo                                                             | Sí. El commit solo es de lectura                                                                    |
+| Enviar: comentar, aprobar o pedir cambios                                                        | Sí                                                                                                  |
+| Navegar el código: ir a definición, usos                                                         | **No.** Es la gran ventaja del IDE                                                                  |
+| Checkout del branch y review dentro del editor                                                   | A medias: lee tu repo local, lista worktrees y abre la línea en el IDE. No cambia de branch por vos |
+| Merge, reviewers y labels                                                                        | **No**                                                                                              |
+| Editar o borrar comentarios ya publicados                                                        | **No**                                                                                              |
 
 ## Lo que hay en el mercado
 
-| Herramienta | Qué tiene para robarle |
-|---|---|
-| [Diffity](https://github.com/nilbuild/diffity) (MIT, Mac y Linux) | **La más parecida a esta idea.** Comentarios al agente con respuesta en el thread, `@claude`, review hecho por el agente, comentar archivos fuera del diff |
-| [Reviewly](https://github.com/volnei/reviewly) (GPL-3.0, Tauri) | Inbox ordenado por atención, orden de lectura sugerido, revisar un branch antes de abrir el PR |
-| [CodeChat](https://github.com/alexmx/codechat) y [Backloop](https://github.com/lava/backloop) | Ciclo local por MCP que bloquea hasta que comentás |
-| [Pulldog](https://www.producthunt.com/products/pulldog) (nativa de macOS) | Resúmenes con IA en el dispositivo, también GitLab |
-| [CodeRabbit](https://coderabbit.ai/blog/introducing-semantic-diff) y [SemanticDiff](https://semanticdiff.com/github) | Diff semántico: código movido y renames agrupados |
-| [Gerrit](https://gerrit-review.googlesource.com/Documentation/user-attention-set.html) | "Attention set": siempre se sabe a quién le toca |
+| Herramienta                                                                                                          | Qué tiene para robarle                                                                                                                                     |
+| -------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Diffity](https://github.com/nilbuild/diffity) (MIT, Mac y Linux)                                                    | **La más parecida a esta idea.** Comentarios al agente con respuesta en el thread, `@claude`, review hecho por el agente, comentar archivos fuera del diff |
+| [Reviewly](https://github.com/volnei/reviewly) (GPL-3.0, Tauri)                                                      | Inbox ordenado por atención, orden de lectura sugerido, revisar un branch antes de abrir el PR                                                             |
+| [CodeChat](https://github.com/alexmx/codechat) y [Backloop](https://github.com/lava/backloop)                        | Ciclo local por MCP que bloquea hasta que comentás                                                                                                         |
+| [Pulldog](https://www.producthunt.com/products/pulldog) (nativa de macOS)                                            | Resúmenes con IA en el dispositivo, también GitLab                                                                                                         |
+| [CodeRabbit](https://coderabbit.ai/blog/introducing-semantic-diff) y [SemanticDiff](https://semanticdiff.com/github) | Diff semántico: código movido y renames agrupados                                                                                                          |
+| [Gerrit](https://gerrit-review.googlesource.com/Documentation/user-attention-set.html)                               | "Attention set": siempre se sabe a quién le toca                                                                                                           |
 
 Un [estudio sobre el review de IntelliJ](https://arxiv.org/abs/2306.06956) encontró que los archivos de arriba de la lista reciben más comentarios, y que ordenar por cambios ubica mejor los problemáticos que el orden alfabético.
 

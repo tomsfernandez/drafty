@@ -1,6 +1,9 @@
 import type { ChangedFile, Side } from './types.ts'
 
-export interface Range { start: number; end: number }
+export interface Range {
+  start: number
+  end: number
+}
 
 /** Rangos de línea que GitHub acepta para comentar: los que aparecen en algún hunk. */
 export function commentableRanges(patch: string | null): Record<Side, Range[]> {
@@ -10,7 +13,8 @@ export function commentableRanges(patch: string | null): Record<Side, Range[]> {
       const n = len === undefined ? 1 : Number(len)
       if (n > 0) out[side].push({ start: Number(start), end: Number(start) + n - 1 })
     }
-    add('LEFT', m[1], m[2]); add('RIGHT', m[3], m[4])
+    add('LEFT', m[1], m[2])
+    add('RIGHT', m[3], m[4])
   }
   return out
 }

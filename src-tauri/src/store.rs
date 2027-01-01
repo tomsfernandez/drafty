@@ -47,7 +47,9 @@ pub fn with_agent_marker(body: &str, name: &str) -> String {
 /// Devuelve el texto sin la marca, y qué agente lo escribió.
 pub fn split_agent_marker(body: &str) -> (String, Option<String>) {
     // La app se llamó Cotejo: los comentarios que ya se publicaron con esa marca siguen valiendo.
-    let Some(m) = regex!(r"\n*<!-- (?:drafty|cotejo):agent=([\w .-]{1,40}) -->\s*$").captures(body) else { return (body.into(), None) };
+    let Some(m) = regex!(r"\n*<!-- (?:drafty|cotejo):agent=([\w .-]{1,40}) -->\s*$").captures(body) else {
+        return (body.into(), None);
+    };
     let text = &body[..m.get(0).unwrap().start()];
     (regex!(r"\n*<sub>🤖 [^\n<]*</sub>\s*$").replace(text, "").into_owned(), Some(m[1].into()))
 }
@@ -68,7 +70,11 @@ pub fn read_json<T: DeserializeOwned>(file: &Path) -> Option<T> {
 pub fn write_atomic(file: &Path, data: &[u8]) -> Result<()> {
     let dir = file.parent().context("path sin carpeta")?;
     make_private_dir(dir)?;
-    let tmp = file.with_file_name(format!("{}.{}.tmp", file.file_name().unwrap_or_default().to_string_lossy(), random_id::<4>()));
+    let tmp = file.with_file_name(format!(
+        "{}.{}.tmp",
+        file.file_name().unwrap_or_default().to_string_lossy(),
+        random_id::<4>()
+    ));
     let mut options = fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -162,13 +168,19 @@ impl Store {
     }
 
     pub fn list_prs(&self) -> Vec<Snapshot> {
-        let ls = |d: &Path| -> Vec<PathBuf> { fs::read_dir(d).map(|es| es.flatten().map(|e| e.path()).collect()).unwrap_or_default() };
+        let ls = |d: &Path| -> Vec<PathBuf> {
+            fs::read_dir(d).map(|es| es.flatten().map(|e| e.path()).collect()).unwrap_or_default()
+        };
         let is_host_dir = |p: &PathBuf| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with('@'));
         let root = self.root.join("prs");
         let (hosts, owners): (Vec<_>, Vec<_>) = ls(&root).into_iter().partition(is_host_dir);
-        let mut out: Vec<Snapshot> = owners.into_iter().chain(hosts.iter().flat_map(|h| ls(h)))
-            .flat_map(|o| ls(&o)).flat_map(|r| ls(&r))
-            .filter_map(|n| read_json(&n.join("snapshot.json"))).collect();
+        let mut out: Vec<Snapshot> = owners
+            .into_iter()
+            .chain(hosts.iter().flat_map(|h| ls(h)))
+            .flat_map(|o| ls(&o))
+            .flat_map(|r| ls(&r))
+            .filter_map(|n| read_json(&n.join("snapshot.json")))
+            .collect();
         out.sort_by(|a, b| b.item.updated_at.cmp(&a.item.updated_at));
         out
     }
@@ -185,7 +197,12 @@ impl Store {
 
     pub fn ops(&self, r: &PrRef) -> Vec<Op> {
         let Ok(dir) = fs::read_dir(self.pr_dir(r).join("ops")) else { return vec![] };
-        let mut ops: Vec<Op> = dir.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")).filter_map(|p| read_json(&p)).collect();
+        let mut ops: Vec<Op> = dir
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|x| x == "json"))
+            .filter_map(|p| read_json(&p))
+            .collect();
         ops.sort_by(|a, b| (&a.created_at, &a.id).cmp(&(&b.created_at, &b.id)));
         ops
     }
@@ -204,7 +221,18 @@ impl Store {
 
     fn add_op(&self, r: &PrRef, author: &Author, status: Status, action: Action) -> Result<String> {
         let id = format!("op_{}", random_id::<6>());
-        self.save_op(r, &Op { id: id.clone(), created_at: stamp(), author: author.clone(), status, error: None, remote_id: None, action })?;
+        self.save_op(
+            r,
+            &Op {
+                id: id.clone(),
+                created_at: stamp(),
+                author: author.clone(),
+                status,
+                error: None,
+                remote_id: None,
+                action,
+            },
+        )?;
         self.render_markdown(r)?;
         Ok(id)
     }
@@ -233,9 +261,21 @@ impl Store {
             Mode::Now => Status::Queued,
         };
         let sha = if t.side == Side::Left { &snap.merge_base_sha } else { &snap.item.head_sha };
-        self.add_op(r, author, status, Action::Thread(NewThread {
-            thread_id: thread_id.clone(), path: t.path, side: t.side, line: t.line, start_line: t.start_line.filter(|s| *s != t.line), body: t.body, sha: sha.clone(), outdated: false,
-        }))?;
+        self.add_op(
+            r,
+            author,
+            status,
+            Action::Thread(NewThread {
+                thread_id: thread_id.clone(),
+                path: t.path,
+                side: t.side,
+                line: t.line,
+                start_line: t.start_line.filter(|s| *s != t.line),
+                body: t.body,
+                sha: sha.clone(),
+                outdated: false,
+            }),
+        )?;
         Ok(thread_id)
     }
 
@@ -248,13 +288,20 @@ impl Store {
 
     pub fn resolve(&self, r: &PrRef, thread_id: &str, resolved: bool, author: &Author) -> Result<()> {
         for o in self.ops(r) {
-            if matches!(&o.action, Action::Resolve { thread_id: id, .. } if id == thread_id) && o.status != Status::Sending {
+            if matches!(&o.action, Action::Resolve { thread_id: id, .. } if id == thread_id)
+                && o.status != Status::Sending
+            {
                 self.delete_op(r, &o.id)?;
             }
         }
         let thread = self.thread(r, thread_id)?;
         if thread.resolved != resolved {
-            self.add_op(r, author, self.outgoing_status(&thread, author), Action::Resolve { thread_id: thread.id, resolved })?;
+            self.add_op(
+                r,
+                author,
+                self.outgoing_status(&thread, author),
+                Action::Resolve { thread_id: thread.id, resolved },
+            )?;
         }
         self.render_markdown(r)
     }
@@ -264,14 +311,19 @@ impl Store {
     }
 
     fn unsent(&self, r: &PrRef, id: &str) -> Result<Op> {
-        self.ops(r).into_iter().find(|o| o.id == id && !matches!(o.status, Status::Sending | Status::Sent)).context("Already sent; it can't be changed from here")
+        self.ops(r)
+            .into_iter()
+            .find(|o| o.id == id && !matches!(o.status, Status::Sending | Status::Sent))
+            .context("Already sent; it can't be changed from here")
     }
     /// Edita algo que todavía no salió.
     pub fn edit_op(&self, r: &PrRef, id: &str, new_body: Option<String>, status: Option<Status>) -> Result<()> {
         let mut o = self.unsent(r, id)?;
         if let Some(new) = new_body {
             match &mut o.action {
-                Action::Thread(NewThread { body, .. }) | Action::Reply { body, .. } | Action::Comment { body } => *body = new,
+                Action::Thread(NewThread { body, .. }) | Action::Reply { body, .. } | Action::Comment { body } => {
+                    *body = new
+                }
                 Action::Resolve { .. } => {}
             }
         }
@@ -326,42 +378,87 @@ pub fn remote_thread_id(node_id: &str) -> String {
 /// El id con el que se muestra cada thread de GitHub: el local si nació acá.
 pub fn display_ids(s: &Snapshot) -> HashMap<&str, String> {
     let local: HashMap<&str, &str> = s.aliases.iter().map(|(l, r)| (r.as_str(), l.as_str())).collect();
-    s.threads.iter().map(|t| (t.id.as_str(), local.get(t.id.as_str()).map_or_else(|| remote_thread_id(&t.id), |l| l.to_string()))).collect()
+    s.threads
+        .iter()
+        .map(|t| (t.id.as_str(), local.get(t.id.as_str()).map_or_else(|| remote_thread_id(&t.id), |l| l.to_string())))
+        .collect()
 }
 
 /// Foto de GitHub + acciones locales = lo que se muestra. Función pura.
 pub fn merge_threads(s: &Snapshot, ops: &[Op]) -> Vec<Thread> {
     let ids = display_ids(s);
     let mut seen = HashSet::new();
-    let mut out: Vec<Thread> = s.threads.iter().map(|t| Thread {
-        id: ids[t.id.as_str()].clone(), path: t.path.clone(), side: t.side, line: t.line, start_line: t.start_line, original_line: t.original_line,
-        resolved: t.resolved, outdated: t.outdated, visibility: Visibility::Github, awaits_agent: false, held_resolve: None,
-        comments: t.comments.iter().map(|c| {
-            seen.insert(c.id.as_str());
-            // El marcador solo vale en comentarios propios: cualquiera puede escribirlo en GitHub.
-            let (body, author) = match split_agent_marker(&c.body) {
-                (body, Some(agent)) if c.mine => (body, Author::agent(agent)),
-                _ => (c.body.clone(), Author::user(&c.login)),
-            };
-            Comment { id: c.id.clone(), author, mine: c.mine, body, created_at: c.created_at.clone(), sync: Status::Remote, error: None }
-        }).collect(),
-    }).collect();
+    let mut out: Vec<Thread> = s
+        .threads
+        .iter()
+        .map(|t| Thread {
+            id: ids[t.id.as_str()].clone(),
+            path: t.path.clone(),
+            side: t.side,
+            line: t.line,
+            start_line: t.start_line,
+            original_line: t.original_line,
+            resolved: t.resolved,
+            outdated: t.outdated,
+            visibility: Visibility::Github,
+            awaits_agent: false,
+            held_resolve: None,
+            comments: t
+                .comments
+                .iter()
+                .map(|c| {
+                    seen.insert(c.id.as_str());
+                    // El marcador solo vale en comentarios propios: cualquiera puede escribirlo en GitHub.
+                    let (body, author) = match split_agent_marker(&c.body) {
+                        (body, Some(agent)) if c.mine => (body, Author::agent(agent)),
+                        _ => (c.body.clone(), Author::user(&c.login)),
+                    };
+                    Comment {
+                        id: c.id.clone(),
+                        author,
+                        mine: c.mine,
+                        body,
+                        created_at: c.created_at.clone(),
+                        sync: Status::Remote,
+                        error: None,
+                    }
+                })
+                .collect(),
+        })
+        .collect();
 
     for o in ops {
         if o.remote_id.as_deref().is_some_and(|id| seen.contains(id)) {
             continue;
         }
         let comment = || Comment {
-            id: o.id.clone(), author: o.author.clone(), mine: true, body: o.body().unwrap_or_default().into(), created_at: o.created_at.clone(),
-            sync: if o.status == Status::Sent { Status::Remote } else { o.status }, error: o.error.clone(),
+            id: o.id.clone(),
+            author: o.author.clone(),
+            mine: true,
+            body: o.body().unwrap_or_default().into(),
+            created_at: o.created_at.clone(),
+            sync: if o.status == Status::Sent { Status::Remote } else { o.status },
+            error: o.error.clone(),
         };
         let existing = out.iter_mut().find(|t| Some(t.id.as_str()) == o.thread_id());
         match (&o.action, existing) {
             (Action::Thread(n), None) => out.push(Thread {
-                id: n.thread_id.clone(), path: n.path.clone(), side: n.side, original_line: Some(n.line),
-                line: (!n.outdated).then_some(n.line), start_line: n.start_line.filter(|_| !n.outdated),
-                resolved: false, outdated: n.outdated, awaits_agent: false, held_resolve: None,
-                visibility: match o.status { Status::Local => Visibility::Local, Status::Draft => Visibility::Draft, Status::Held => Visibility::Proposed, _ => Visibility::Github },
+                id: n.thread_id.clone(),
+                path: n.path.clone(),
+                side: n.side,
+                original_line: Some(n.line),
+                line: (!n.outdated).then_some(n.line),
+                start_line: n.start_line.filter(|_| !n.outdated),
+                resolved: false,
+                outdated: n.outdated,
+                awaits_agent: false,
+                held_resolve: None,
+                visibility: match o.status {
+                    Status::Local => Visibility::Local,
+                    Status::Draft => Visibility::Draft,
+                    Status::Held => Visibility::Proposed,
+                    _ => Visibility::Github,
+                },
                 comments: vec![comment()],
             }),
             (Action::Reply { .. }, Some(t)) => t.comments.push(comment()),
@@ -386,14 +483,32 @@ pub fn render_review(s: &Snapshot, threads: &[Thread]) -> String {
     let open: Vec<_> = threads.iter().filter(|t| !t.resolved).collect();
     let mut out = format!(
         "# {}: {}\n\nBranch `{}` → `{}` · head `{}` · sync {}\n\n{} open threads, {} waiting for a reply.\nTo reply: `drafty reply <thread> \"text\"`. No need to call GitHub.\n",
-        s.item.pr.key(), s.item.title, s.item.head_ref, s.base_ref, s.item.head_sha.get(..10).unwrap_or_default(), s.synced_at, open.len(), open.iter().filter(|t| t.awaits_agent).count(),
+        s.item.pr.key(),
+        s.item.title,
+        s.item.head_ref,
+        s.base_ref,
+        s.item.head_sha.get(..10).unwrap_or_default(),
+        s.synced_at,
+        open.len(),
+        open.iter().filter(|t| t.awaits_agent).count(),
     );
     for t in open {
-        let line = t.line.map_or_else(|| format!("{} (outdated)", t.original_line.unwrap_or_default()), |l| l.to_string());
+        let line =
+            t.line.map_or_else(|| format!("{} (outdated)", t.original_line.unwrap_or_default()), |l| l.to_string());
         out += &format!("\n## {} · {}:{line}{}\n", t.id, t.path, if t.awaits_agent { " · PENDING" } else { "" });
         for c in &t.comments {
-            let role = if c.author.is_agent() { "agent" } else if c.mine { "reviewer" } else { "third party on GitHub" };
-            out += &format!("\n**{}** ({role}):\n\n{}\n", c.author.name, c.body.split('\n').map(|l| format!("> {l}")).collect::<Vec<_>>().join("\n"));
+            let role = if c.author.is_agent() {
+                "agent"
+            } else if c.mine {
+                "reviewer"
+            } else {
+                "third party on GitHub"
+            };
+            out += &format!(
+                "\n**{}** ({role}):\n\n{}\n",
+                c.author.name,
+                c.body.split('\n').map(|l| format!("> {l}")).collect::<Vec<_>>().join("\n")
+            );
         }
     }
     out

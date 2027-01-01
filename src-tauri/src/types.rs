@@ -321,10 +321,18 @@ pub struct Op {
 pub enum Action {
     Thread(NewThread),
     #[serde(rename_all = "camelCase")]
-    Reply { thread_id: String, body: String },
+    Reply {
+        thread_id: String,
+        body: String,
+    },
     #[serde(rename_all = "camelCase")]
-    Resolve { thread_id: String, resolved: bool },
-    Comment { body: String },
+    Resolve {
+        thread_id: String,
+        resolved: bool,
+    },
+    Comment {
+        body: String,
+    },
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -345,13 +353,17 @@ pub struct NewThread {
 impl Op {
     pub fn thread_id(&self) -> Option<&str> {
         match &self.action {
-            Action::Thread(NewThread { thread_id, .. }) | Action::Reply { thread_id, .. } | Action::Resolve { thread_id, .. } => Some(thread_id),
+            Action::Thread(NewThread { thread_id, .. })
+            | Action::Reply { thread_id, .. }
+            | Action::Resolve { thread_id, .. } => Some(thread_id),
             Action::Comment { .. } => None,
         }
     }
     pub fn body(&self) -> Option<&str> {
         match &self.action {
-            Action::Thread(NewThread { body, .. }) | Action::Reply { body, .. } | Action::Comment { body } => Some(body),
+            Action::Thread(NewThread { body, .. }) | Action::Reply { body, .. } | Action::Comment { body } => {
+                Some(body)
+            }
             Action::Resolve { .. } => None,
         }
     }
@@ -385,6 +397,15 @@ pub struct CustomReviewer {
 }
 impl Default for Settings {
     fn default() -> Self {
-        Self { agent_replies: "auto".into(), repos: vec![], hosts: vec![], checkouts: BTreeMap::new(), context: BTreeMap::new(), reviewers: vec![], editor: "idea".into(), theme: "system".into() }
+        Self {
+            agent_replies: "auto".into(),
+            repos: vec![],
+            hosts: vec![],
+            checkouts: BTreeMap::new(),
+            context: BTreeMap::new(),
+            reviewers: vec![],
+            editor: "idea".into(),
+            theme: "system".into(),
+        }
     }
 }

@@ -27,7 +27,10 @@ pub struct Document {
 }
 
 fn dir(store: &Store, r: &RepoRef) -> PathBuf {
-    repo_dir(store.root.join("context"), &RepoRef { host: r.host.clone(), owner: r.owner.to_lowercase(), repo: r.repo.to_lowercase() })
+    repo_dir(
+        store.root.join("context"),
+        &RepoRef { host: r.host.clone(), owner: r.owner.to_lowercase(), repo: r.repo.to_lowercase() },
+    )
 }
 pub fn sources(store: &Store, r: &RepoRef) -> Vec<String> {
     store.settings().context.remove(&r.key().to_lowercase()).unwrap_or_default()
@@ -35,7 +38,12 @@ pub fn sources(store: &Store, r: &RepoRef) -> Vec<String> {
 /// Lo que hay en disco, sin refrescar.
 pub fn cached(store: &Store, r: &RepoRef) -> Vec<Document> {
     let known: Vec<Document> = read_json(&dir(store, r).join("index.json")).unwrap_or_default();
-    sources(store, r).into_iter().map(|source| known.iter().find(|d| d.source == source).cloned().unwrap_or(Document { source, path: None, error: None })).collect()
+    sources(store, r)
+        .into_iter()
+        .map(|source| {
+            known.iter().find(|d| d.source == source).cloned().unwrap_or(Document { source, path: None, error: None })
+        })
+        .collect()
 }
 
 /// `~/x`, `/x`, o algo relativo al repo local.
@@ -51,7 +59,12 @@ pub fn local_path(source: &str, checkout: Option<&Path>) -> Option<PathBuf> {
 }
 
 /// Trae todo de nuevo. Lo que falla conserva la copia anterior, con el error anotado.
-pub async fn refresh(store: &Store, r: &RepoRef, github: impl Fn(&RepoRef) -> Option<GitHub>, checkout: Option<&Path>) -> Result<Vec<Document>> {
+pub async fn refresh(
+    store: &Store,
+    r: &RepoRef,
+    github: impl Fn(&RepoRef) -> Option<GitHub>,
+    checkout: Option<&Path>,
+) -> Result<Vec<Document>> {
     let (root, before) = (dir(store, r), cached(store, r));
     let http = reqwest::Client::builder().user_agent("drafty").timeout(Duration::from_secs(20)).build()?;
     let docs = join_all(before.into_iter().map(|old| async {
@@ -64,7 +77,8 @@ pub async fn refresh(store: &Store, r: &RepoRef, github: impl Fn(&RepoRef) -> Op
             Ok(path) => Document { path: Some(path.to_string_lossy().into_owned()), error: None, source: old.source },
             Err(e) => Document { error: Some(format!("{e:#}")), ..old },
         }
-    })).await;
+    }))
+    .await;
     write_json(&root.join("index.json"), &docs)?;
     Ok(docs)
 }
@@ -72,18 +86,30 @@ pub async fn refresh(store: &Store, r: &RepoRef, github: impl Fn(&RepoRef) -> Op
 /// Nombre legible, y único por origen.
 fn file_name(source: &str, ext: &str) -> String {
     let hash: String = Sha1::digest(source.as_bytes()).iter().take(3).map(|b| format!("{b:02x}")).collect();
-    let tail = source.split(['?', '#']).next().unwrap_or(source).trim_end_matches('/').rsplit('/').next().unwrap_or("doc");
-    let stem: String = regex!(r"[^\w.-]+").replace_all(Path::new(tail).file_stem().and_then(|s| s.to_str()).unwrap_or("doc"), "-").chars().take(60).collect();
+    let tail =
+        source.split(['?', '#']).next().unwrap_or(source).trim_end_matches('/').rsplit('/').next().unwrap_or("doc");
+    let stem: String = regex!(r"[^\w.-]+")
+        .replace_all(Path::new(tail).file_stem().and_then(|s| s.to_str()).unwrap_or("doc"), "-")
+        .chars()
+        .take(60)
+        .collect();
     if ext.is_empty() { format!("{stem}-{hash}") } else { format!("{stem}-{hash}.{ext}") }
 }
 fn extension(name: &str) -> String {
-    Path::new(name).extension().and_then(|e| e.to_str()).filter(|e| e.len() <= 8 && e.chars().all(|c| c.is_ascii_alphanumeric())).unwrap_or("").to_lowercase()
+    Path::new(name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .filter(|e| e.len() <= 8 && e.chars().all(|c| c.is_ascii_alphanumeric()))
+        .unwrap_or("")
+        .to_lowercase()
 }
 
 fn copy_local(from: &Path, root: &Path, source: &str) -> Result<PathBuf> {
     let meta = from.metadata().with_context(|| format!("Not found: {}", from.display()))?;
     if meta.is_file() {
-        if meta.len() > MAX_BYTES as u64 { bail!("The file is over 5 MB") }
+        if meta.len() > MAX_BYTES as u64 {
+            bail!("The file is over 5 MB")
+        }
         let to = root.join(file_name(source, &extension(&from.to_string_lossy())));
         write_atomic(&to, &std::fs::read(from)?)?;
         return Ok(to);
@@ -109,51 +135,82 @@ fn copy_docs(from: &Path, to: &Path) -> Result<()> {
             }
             if kind.is_dir() {
                 queue.push(path);
-            } else if kind.is_file() && ["md", "mdx", "txt", "rst", "adoc", "html", "json", "yaml", "yml", "toml"].contains(&extension(&text).as_str()) {
+            } else if kind.is_file()
+                && ["md", "mdx", "txt", "rst", "adoc", "html", "json", "yaml", "yml", "toml"]
+                    .contains(&extension(&text).as_str())
+            {
                 (files, bytes) = (files + 1, bytes + e.metadata()?.len() as usize);
-                if files > MAX_FILES || bytes > MAX_BYTES { bail!("The folder has over {MAX_FILES} docs or 5 MB: pick a smaller one") }
+                if files > MAX_FILES || bytes > MAX_BYTES {
+                    bail!("The folder has over {MAX_FILES} docs or 5 MB: pick a smaller one")
+                }
                 write_atomic(&to.join(&path), &std::fs::read(e.path())?)?;
             }
         }
     }
-    if files == 0 { bail!("No text documents in that folder") }
+    if files == 0 {
+        bail!("No text documents in that folder")
+    }
     Ok(())
 }
 
-async fn download(http: &reqwest::Client, source: &str, root: &Path, github: &impl Fn(&RepoRef) -> Option<GitHub>) -> Result<PathBuf> {
+async fn download(
+    http: &reqwest::Client,
+    source: &str,
+    root: &Path,
+    github: &impl Fn(&RepoRef) -> Option<GitHub>,
+) -> Result<PathBuf> {
     // Lo que está en GitHub se baja con la cuenta de la persona: así andan los repos privados.
-    if let Some(m) = regex!(r"^https?://([^/]+)/([\w.-]+)/([\w.-]+)/(blob/([^/]+)/([^?#]+)|(?:issues|pull)/(\d+))").captures(source) {
+    if let Some(m) =
+        regex!(r"^https?://([^/]+)/([\w.-]+)/([\w.-]+)/(blob/([^/]+)/([^?#]+)|(?:issues|pull)/(\d+))").captures(source)
+    {
         let repo = RepoRef { host: normalize_host(&m[1]), owner: m[2].into(), repo: m[3].into() };
         if let Some(gh) = github(&repo) {
             let (text, name) = match (m.get(6), m.get(7)) {
-                (Some(path), _) => (gh.content(&repo, &m[5], &percent_decode(path.as_str())).await?, path.as_str().to_string()),
+                (Some(path), _) => {
+                    (gh.content(&repo, &m[5], &percent_decode(path.as_str())).await?, path.as_str().to_string())
+                }
                 (_, n) => (gh.issue(&repo, n.map_or("", |n| n.as_str())).await?, "issue.md".into()),
             };
-            if text.is_empty() { bail!("Not found on GitHub, or the file is empty") }
+            if text.is_empty() {
+                bail!("Not found on GitHub, or the file is empty")
+            }
             return save(root, source, &extension(&name), text.as_bytes());
         }
     }
     let url = reqwest::Url::parse(source).context("Invalid link")?;
-    if !matches!(url.scheme(), "http" | "https") { bail!("Only http and https links") }
+    if !matches!(url.scheme(), "http" | "https") {
+        bail!("Only http and https links")
+    }
     let mut res = http.get(url.clone()).send().await.map_err(|e| e.without_url()).context("Could not open the link")?;
-    if matches!(res.status().as_u16(), 401 | 403) || (res.url().path() != url.path() && regex!(r"(?i)log-?in|sign-?in|sso|oauth|saml").is_match(res.url().as_str())) {
+    if matches!(res.status().as_u16(), 401 | 403)
+        || (res.url().path() != url.path()
+            && regex!(r"(?i)log-?in|sign-?in|sso|oauth|saml").is_match(res.url().as_str()))
+    {
         bail!("This page needs you to sign in. Export it and link the file instead.")
     }
-    if !res.status().is_success() { bail!("The site answered {}", res.status()) }
+    if !res.status().is_success() {
+        bail!("The site answered {}", res.status())
+    }
     let kind = res.headers().get(CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or_default().to_lowercase();
     let mut body = vec![];
     while let Some(chunk) = res.chunk().await.map_err(|e| e.without_url())? {
         body.extend_from_slice(&chunk);
-        if body.len() > MAX_BYTES { bail!("The page is over 5 MB") }
+        if body.len() > MAX_BYTES {
+            bail!("The page is over 5 MB")
+        }
     }
     if !kind.contains("html") {
         let ext = if kind.contains("pdf") { "pdf".into() } else { extension(url.path()) };
         return save(root, source, if ext.is_empty() { "txt" } else { &ext }, &body);
     }
-    let converter = htmd::HtmlToMarkdown::builder().skip_tags(vec!["script", "style", "noscript", "svg", "nav", "footer", "iframe"]).build();
+    let converter = htmd::HtmlToMarkdown::builder()
+        .skip_tags(vec!["script", "style", "noscript", "svg", "nav", "footer", "iframe"])
+        .build();
     let text = converter.convert(&String::from_utf8_lossy(&body)).context("Could not read the page")?;
     // Una app que se dibuja con JavaScript llega vacía: mejor decirlo que darle nada al agente.
-    if text.split_whitespace().count() < 20 { bail!("The page has no readable text (it may need JavaScript or a login). Export it and link the file instead.") }
+    if text.split_whitespace().count() < 20 {
+        bail!("The page has no readable text (it may need JavaScript or a login). Export it and link the file instead.")
+    }
     save(root, source, "md", format!("Source: {source}\n\n{text}").as_bytes())
 }
 fn save(root: &Path, source: &str, ext: &str, body: &[u8]) -> Result<PathBuf> {
@@ -165,8 +222,14 @@ fn percent_decode(s: &str) -> String {
     let (b, mut out, mut i) = (s.as_bytes(), vec![], 0);
     while i < b.len() {
         match (b[i], s.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok())) {
-            (b'%', Some(x)) => { out.push(x); i += 3 }
-            (x, _) => { out.push(x); i += 1 }
+            (b'%', Some(x)) => {
+                out.push(x);
+                i += 3
+            }
+            (x, _) => {
+                out.push(x);
+                i += 1
+            }
         }
     }
     String::from_utf8_lossy(&out).into_owned()

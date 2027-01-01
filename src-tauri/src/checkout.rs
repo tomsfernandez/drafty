@@ -22,10 +22,24 @@ struct Output {
     err: String,
 }
 async fn git_for(dir: &Path, args: &[&str], timeout: Duration) -> Result<Output> {
-    let child = Command::new("git").args(args).current_dir(dir).stdin(Stdio::null()).kill_on_drop(true)
-        .env("LC_ALL", "C").env("GIT_TERMINAL_PROMPT", "0").env("GIT_OPTIONAL_LOCKS", "0").output();
-    let o = tokio::time::timeout(timeout, child).await.with_context(|| format!("git {}: timed out", args[0]))?.context("Could not run git")?;
-    Ok(Output { code: o.status.code().unwrap_or(-1), out: o.stdout, err: String::from_utf8_lossy(&o.stderr).into_owned() })
+    let child = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .stdin(Stdio::null())
+        .kill_on_drop(true)
+        .env("LC_ALL", "C")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .output();
+    let o = tokio::time::timeout(timeout, child)
+        .await
+        .with_context(|| format!("git {}: timed out", args[0]))?
+        .context("Could not run git")?;
+    Ok(Output {
+        code: o.status.code().unwrap_or(-1),
+        out: o.stdout,
+        err: String::from_utf8_lossy(&o.stderr).into_owned(),
+    })
 }
 async fn git(dir: &Path, args: &[&str]) -> Result<Output> {
     git_for(dir, args, Duration::from_secs(30)).await
@@ -61,10 +75,15 @@ fn is_alias(host: Option<&str>) -> bool {
     host.is_some_and(|h| !h.contains(['.', ':']))
 }
 pub fn match_remote<'a>(remotes: &'a [Remote], r: &RepoRef) -> Option<&'a Remote> {
-    let same: Vec<_> = remotes.iter().filter(|x| x.repo.owner.eq_ignore_ascii_case(&r.owner) && x.repo.repo.eq_ignore_ascii_case(&r.repo)).collect();
+    let same: Vec<_> = remotes
+        .iter()
+        .filter(|x| x.repo.owner.eq_ignore_ascii_case(&r.owner) && x.repo.repo.eq_ignore_ascii_case(&r.repo))
+        .collect();
     let without_port = r.host.as_deref().and_then(|h| h.split(':').next());
-    same.iter().find(|x| x.repo.host == r.host)
-        .or_else(|| same.iter().find(|x| is_alias(x.repo.host.as_deref()) || x.repo.host.as_deref() == without_port)).copied()
+    same.iter()
+        .find(|x| x.repo.host == r.host)
+        .or_else(|| same.iter().find(|x| is_alias(x.repo.host.as_deref()) || x.repo.host.as_deref() == without_port))
+        .copied()
 }
 
 pub async fn remotes_of(dir: &Path) -> Vec<Remote> {
@@ -80,7 +99,8 @@ pub async fn remotes_of(dir: &Path) -> Vec<Remote> {
             }
         }
         x
-    })).await
+    }))
+    .await
 }
 
 /// Busca repos en una carpeta (o ella misma), sin meterse adentro de cada repo.
@@ -101,10 +121,18 @@ pub async fn find_checkouts(root: &Path) -> BTreeMap<String, String> {
         if left == 0 {
             continue;
         }
-        let mut subdirs: Vec<PathBuf> = std::fs::read_dir(&dir).into_iter().flatten().flatten()
+        let mut subdirs: Vec<PathBuf> = std::fs::read_dir(&dir)
+            .into_iter()
+            .flatten()
+            .flatten()
             .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
-            .filter(|e| { let n = e.file_name(); let n = n.to_string_lossy(); !n.starts_with('.') && n != "node_modules" && n != "Library" })
-            .map(|e| e.path()).collect();
+            .filter(|e| {
+                let n = e.file_name();
+                let n = n.to_string_lossy();
+                !n.starts_with('.') && n != "node_modules" && n != "Library"
+            })
+            .map(|e| e.path())
+            .collect();
         subdirs.sort_by(|a, b| b.cmp(a)); // se saca del final: queda en orden alfabético
         queue.extend(subdirs.into_iter().map(|d| (d, left - 1)));
     }
@@ -133,12 +161,28 @@ fn parse_changes(status: &str, numstat: &str) -> Vec<ChangedFile> {
             _ => (FileStatus::Modified, old_path),
         };
         let (additions, deletions) = counts.get(path).copied().unwrap_or((0, 0));
-        files.push(ChangedFile { path: path.into(), old_path: old_path.into(), status, additions, deletions, patch: None, viewed: false, version: None });
+        files.push(ChangedFile {
+            path: path.into(),
+            old_path: old_path.into(),
+            status,
+            additions,
+            deletions,
+            patch: None,
+            viewed: false,
+            version: None,
+        });
     }
     files
 }
 async fn diff(dir: &Path, revs: &[&str]) -> Result<Vec<ChangedFile>> {
-    let args = |format| [&["diff", "--no-ext-diff", "--no-textconv", "--no-color", "--ignore-submodules", "-M", "-z", format], revs, &["--"]].concat();
+    let args = |format| {
+        [
+            &["diff", "--no-ext-diff", "--no-textconv", "--no-color", "--ignore-submodules", "-M", "-z", format],
+            revs,
+            &["--"],
+        ]
+        .concat()
+    };
     let (status, nums) = (args("--name-status"), args("--numstat"));
     let (status, nums) = try_join(git_ok(dir, &status), git_ok(dir, &nums)).await?;
     Ok(parse_changes(&status, &nums))
@@ -193,13 +237,25 @@ impl Checkout {
             all.retain(|_, (at, _)| at.elapsed() < Duration::from_secs(60));
             all.entry(sha.into()).or_insert_with(|| (Instant::now(), Arc::default())).1.clone()
         };
-        *cell.get_or_init(|| async {
-            let remotes = remotes_of(&self.dir).await;
-            let Some(remote) = match_remote(&remotes, r) else { return false };
-            let args = ["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance", "--recurse-submodules=no", "--end-of-options", &remote.name, sha];
-            let _ = git_for(&self.dir, &args, Duration::from_secs(120)).await;
-            self.has(sha).await
-        }).await
+        *cell
+            .get_or_init(|| async {
+                let remotes = remotes_of(&self.dir).await;
+                let Some(remote) = match_remote(&remotes, r) else { return false };
+                let args = [
+                    "fetch",
+                    "--quiet",
+                    "--no-tags",
+                    "--no-write-fetch-head",
+                    "--no-auto-maintenance",
+                    "--recurse-submodules=no",
+                    "--end-of-options",
+                    &remote.name,
+                    sha,
+                ];
+                let _ = git_for(&self.dir, &args, Duration::from_secs(120)).await;
+                self.has(sha).await
+            })
+            .await
     }
 
     pub async fn content(&self, sha: &str, path: &str) -> Result<String> {
@@ -217,18 +273,46 @@ impl Checkout {
 
     /// El diff como texto, para un agente.
     pub async fn patch(&self, base: &str, head: &str) -> Result<Vec<u8>> {
-        let o = git(&self.dir, &["diff", "--no-ext-diff", "--no-textconv", "--no-color", "--ignore-submodules", "-M", base, head, "--"]).await?;
-        if o.code != 0 { bail!("git diff: {}", o.err.trim()) }
+        let o = git(
+            &self.dir,
+            &["diff", "--no-ext-diff", "--no-textconv", "--no-color", "--ignore-submodules", "-M", base, head, "--"],
+        )
+        .await?;
+        if o.code != 0 {
+            bail!("git diff: {}", o.err.trim())
+        }
         Ok(o.out)
     }
     /// Copia todos los archivos de un commit a otra carpeta. Usa un índice aparte para no tocar el del repo,
     /// y deja los symlinks como texto: uno malicioso podría apuntar a cualquier archivo de la máquina.
     pub async fn export(&self, sha: &str, to: &Path, index: &Path) -> Result<()> {
-        for args in [&["read-tree", sha][..], &["-c", "core.symlinks=false", "checkout-index", "--all", "--force", &format!("--prefix={}/", to.display())]] {
-            let run = Command::new("git").args(args).current_dir(&self.dir).stdin(Stdio::null()).kill_on_drop(true)
-                .env("LC_ALL", "C").env("GIT_TERMINAL_PROMPT", "0").env("GIT_INDEX_FILE", index).env("GIT_LFS_SKIP_SMUDGE", "1").output();
-            let o = tokio::time::timeout(Duration::from_secs(120), run).await.context("git checkout-index: timed out")??;
-            if !o.status.success() { bail!("git: {}", String::from_utf8_lossy(&o.stderr).trim()) }
+        for args in [
+            &["read-tree", sha][..],
+            &[
+                "-c",
+                "core.symlinks=false",
+                "checkout-index",
+                "--all",
+                "--force",
+                &format!("--prefix={}/", to.display()),
+            ],
+        ] {
+            let run = Command::new("git")
+                .args(args)
+                .current_dir(&self.dir)
+                .stdin(Stdio::null())
+                .kill_on_drop(true)
+                .env("LC_ALL", "C")
+                .env("GIT_TERMINAL_PROMPT", "0")
+                .env("GIT_INDEX_FILE", index)
+                .env("GIT_LFS_SKIP_SMUDGE", "1")
+                .output();
+            let o = tokio::time::timeout(Duration::from_secs(120), run)
+                .await
+                .context("git checkout-index: timed out")??;
+            if !o.status.success() {
+                bail!("git: {}", String::from_utf8_lossy(&o.stderr).trim())
+            }
         }
         Ok(())
     }
@@ -246,13 +330,21 @@ impl Checkout {
             let (status, log) = try_join(
                 git_ok(Path::new(dir), &["status", "--porcelain", "-z", "--no-renames"]),
                 git_ok(Path::new(dir), &["log", "-1", "--format=%s%x00%cI"]),
-            ).await.ok()?;
+            )
+            .await
+            .ok()?;
             let (message, date) = log.trim().split_once('\0').unwrap_or_default();
             Some(Worktree {
-                dir: dir.into(), head: head.into(), branch: value("branch").map(|b| b.trim_start_matches("refs/heads/").into()), main: i == 0,
-                dirty: status.matches('\0').count(), message: message.into(), date: date.into(),
+                dir: dir.into(),
+                head: head.into(),
+                branch: value("branch").map(|b| b.trim_start_matches("refs/heads/").into()),
+                main: i == 0,
+                dirty: status.matches('\0').count(),
+                message: message.into(),
+                date: date.into(),
             })
-        })).await;
+        }))
+        .await;
         Ok(found.into_iter().flatten().collect())
     }
 
@@ -265,7 +357,11 @@ impl Checkout {
         let mut out: Vec<_> = try_join_all(worktrees.iter().map(|w| async move {
             let related = w.branch.as_deref() == Some(branch) || self.is_ancestor(pr_head, &w.head).await;
             if related { self.changes_in(w, pr_head).await.map(Some) } else { Ok(None) }
-        })).await?.into_iter().flatten().collect();
+        }))
+        .await?
+        .into_iter()
+        .flatten()
+        .collect();
         out.sort_by_key(|l| l.branch.as_deref() != Some(branch));
         Ok(out)
     }
@@ -274,19 +370,36 @@ impl Checkout {
         let dir = Path::new(&wt.dir);
         // Si falta hacer pull, comparar contra el PR mostraría sus commits al revés.
         let base = if wt.head != pr_head && self.is_ancestor(&wt.head, pr_head).await { &wt.head } else { pr_head };
-        let (mut files, untracked) = try_join(diff(dir, &[base]), git_ok(dir, &["ls-files", "--others", "--exclude-standard", "-z"])).await?;
+        let (mut files, untracked) =
+            try_join(diff(dir, &[base]), git_ok(dir, &["ls-files", "--others", "--exclude-standard", "-z"])).await?;
         for path in untracked.split('\0').filter(|p| !p.is_empty() && !p.ends_with('/')) {
             let was = files.iter().position(|f| f.path == path);
             if was.is_some_and(|i| files[i].status != FileStatus::Removed) {
                 continue;
             }
             let text = read_worktree(dir, path).unwrap_or_default();
-            let status = if let Some(i) = was { files.remove(i); FileStatus::Modified } else { FileStatus::Added };
-            files.push(ChangedFile { path: path.into(), old_path: path.into(), status, additions: text.lines().count() as u64, deletions: 0, patch: None, viewed: false, version: None });
+            let status = if let Some(i) = was {
+                files.remove(i);
+                FileStatus::Modified
+            } else {
+                FileStatus::Added
+            };
+            files.push(ChangedFile {
+                path: path.into(),
+                old_path: path.into(),
+                status,
+                additions: text.lines().count() as u64,
+                deletions: 0,
+                patch: None,
+                viewed: false,
+                version: None,
+            });
         }
         for f in &mut files {
             let meta = dir.join(&f.path).symlink_metadata();
-            let stamp = meta.map(|m| (m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos()), m.len()));
+            let stamp = meta.map(|m| {
+                (m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos()), m.len())
+            });
             f.version = Some(stamp.map_or_else(|_| "x".into(), |(t, len)| format!("{t}-{len}")));
         }
         Ok(LocalChanges { dir: wt.dir.clone(), branch: wt.branch.clone(), base: base.into(), files })

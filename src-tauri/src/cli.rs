@@ -62,19 +62,38 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Args> {
 
 fn print_thread(t: &AgentThread) {
     let mut flags = vec![];
-    if t.awaiting_reply { flags.push("PENDING") }
-    if t.resolved { flags.push("resolved") }
-    if t.outdated { flags.push("outdated") }
-    match t.visibility { Visibility::Local => flags.push("local"), Visibility::Draft => flags.push("draft"), Visibility::Proposed => flags.push("proposed"), Visibility::Github => {} }
+    if t.awaiting_reply {
+        flags.push("PENDING")
+    }
+    if t.resolved {
+        flags.push("resolved")
+    }
+    if t.outdated {
+        flags.push("outdated")
+    }
+    match t.visibility {
+        Visibility::Local => flags.push("local"),
+        Visibility::Draft => flags.push("draft"),
+        Visibility::Proposed => flags.push("proposed"),
+        Visibility::Github => {}
+    }
     println!(
-        "\n{}  {}:{}{}{}", t.thread, t.file, t.line.map_or("?".into(), |l| l.to_string()),
-        if t.side == "old" { " (old version)" } else { "" }, if flags.is_empty() { String::new() } else { format!("  [{}]", flags.join(", ")) },
+        "\n{}  {}:{}{}{}",
+        t.thread,
+        t.file,
+        t.line.map_or("?".into(), |l| l.to_string()),
+        if t.side == "old" { " (old version)" } else { "" },
+        if flags.is_empty() { String::new() } else { format!("  [{}]", flags.join(", ")) },
     );
     if let Some(code) = &t.code {
         println!("{code}");
     }
     for c in &t.comments {
-        let role = match c.role { "reviewer" => "reviewer", "agent" => "agent", _ => "third party" };
+        let role = match c.role {
+            "reviewer" => "reviewer",
+            "agent" => "agent",
+            _ => "third party",
+        };
         println!("  {} ({role}): {}", c.from, c.body.replace('\n', "\n    "));
     }
 }
@@ -104,7 +123,8 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
     }
 
     let pr = resolve_pr(&store, &std::env::current_dir()?, a.pr.as_deref())?;
-    let author = Author::agent(clean_agent_name(&a.name.or_else(|| std::env::var("DRAFTY_AGENT").ok()).unwrap_or_default()));
+    let author =
+        Author::agent(clean_agent_name(&a.name.or_else(|| std::env::var("DRAFTY_AGENT").ok()).unwrap_or_default()));
     let print = |threads: Vec<AgentThread>, empty: &str| -> Result<()> {
         if a.json {
             println!("{}", serde_json::to_string_pretty(&threads)?);
@@ -120,10 +140,16 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
     let target = || target.ok_or_else(|| anyhow!("Missing argument: drafty {cmd} <…>"));
     let text = || -> Result<String> {
         let body = match text {
-            Some("-") => { let mut s = String::new(); std::io::stdin().read_to_string(&mut s)?; s }
+            Some("-") => {
+                let mut s = String::new();
+                std::io::stdin().read_to_string(&mut s)?;
+                s
+            }
             t => t.unwrap_or_default().into(),
         };
-        if body.trim().is_empty() { bail!("Missing text") }
+        if body.trim().is_empty() {
+            bail!("Missing text")
+        }
         Ok(body.trim().into())
     };
     match cmd {
@@ -134,14 +160,20 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
         }
         "wait" => {
             let secs = a.timeout.as_deref().unwrap_or("600").parse().context("--timeout is in seconds")?;
-            print(wait_for_pending(&store, &pr, Duration::from_secs(secs), &AtomicBool::new(false)), "Timed out with no new comments.")
+            print(
+                wait_for_pending(&store, &pr, Duration::from_secs(secs), &AtomicBool::new(false)),
+                "Timed out with no new comments.",
+            )
         }
         "reply" => {
-            println!("{}", match store.reply(&pr, target()?, &text()?, &author)? {
-                Status::Local => "Saved (local thread).",
-                Status::Held => "Saved. Waiting for the reviewer's OK.",
-                _ => "Saved. The app will publish it to GitHub.",
-            });
+            println!(
+                "{}",
+                match store.reply(&pr, target()?, &text()?, &author)? {
+                    Status::Local => "Saved (local thread).",
+                    Status::Held => "Saved. Waiting for the reviewer's OK.",
+                    _ => "Saved. The app will publish it to GitHub.",
+                }
+            );
             Ok(())
         }
         "context" => {
@@ -153,9 +185,16 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
             }
             Ok(())
         }
-        "resolve" => { store.resolve(&pr, target()?, true, &author)?; println!("Done."); Ok(()) }
+        "resolve" => {
+            store.resolve(&pr, target()?, true, &author)?;
+            println!("Done.");
+            Ok(())
+        }
         _ => {
-            let (path, line) = target()?.rsplit_once(':').and_then(|(p, l)| Some((p, l.parse().ok()?))).context("Usage: drafty comment src/file.ts:42 \"text\"")?;
+            let (path, line) = target()?
+                .rsplit_once(':')
+                .and_then(|(p, l)| Some((p, l.parse().ok()?)))
+                .context("Usage: drafty comment src/file.ts:42 \"text\"")?;
             println!("{}", propose_comment(&store, &pr, path, line, None, &text()?, &author)?);
             Ok(())
         }

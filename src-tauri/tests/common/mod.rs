@@ -48,7 +48,13 @@ impl Drop for Fake {
 impl Fake {
     pub fn start(files: Value) -> Self {
         let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../test/serve.mjs");
-        let mut child = Command::new("node").arg(script).arg(files.to_string()).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        let mut child = Command::new("node")
+            .arg(script)
+            .arg(files.to_string())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
         let mut line = String::new();
         BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
         let v: Value = serde_json::from_str(&line).unwrap();
@@ -111,15 +117,23 @@ impl Setup {
     pub async fn with(files: Value, pr: PrRef) -> Self {
         let (gh, root) = (Fake::start(files), Tmp::new());
         let store = Store::new(root.0.clone());
-        let syncer = Syncer::new(store.clone(), Test { host: pr.repo.host.clone(), api: gh.api.clone(), checkout: Mutex::default() });
+        let syncer = Syncer::new(
+            store.clone(),
+            Test { host: pr.repo.host.clone(), api: gh.api.clone(), checkout: Mutex::default() },
+        );
         syncer.sync(&pr).await.unwrap();
         gh.js("db.log.length = 0").await;
         Self { gh, root, store, syncer, pr }
     }
     /// La CLI de verdad, como la usa un agente.
     pub fn cli(&self, args: &[&str]) -> String {
-        let o = Command::new(env!("CARGO_BIN_EXE_drafty")).args(["--pr", &self.pr.key()]).args(args)
-            .env("DRAFTY_HOME", &self.root.0).env("DRAFTY_AGENT", "claude").output().unwrap();
+        let o = Command::new(env!("CARGO_BIN_EXE_drafty"))
+            .args(["--pr", &self.pr.key()])
+            .args(args)
+            .env("DRAFTY_HOME", &self.root.0)
+            .env("DRAFTY_AGENT", "claude")
+            .output()
+            .unwrap();
         assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
         String::from_utf8(o.stdout).unwrap()
     }
@@ -127,7 +141,20 @@ impl Setup {
         serde_json::from_str(&self.cli(&[args, &["--json"]].concat())).unwrap()
     }
     pub fn comment(&self, line: u32, body: &str, mode: Mode) -> String {
-        self.store.add_thread(&self.pr, ThreadInput { path: "src/a.ts".into(), side: Side::Right, line, start_line: None, body: body.into(), mode }, &me()).unwrap()
+        self.store
+            .add_thread(
+                &self.pr,
+                ThreadInput {
+                    path: "src/a.ts".into(),
+                    side: Side::Right,
+                    line,
+                    start_line: None,
+                    body: body.into(),
+                    mode,
+                },
+                &me(),
+            )
+            .unwrap()
     }
     pub fn thread(&self, id: &str) -> Thread {
         self.store.thread(&self.pr, id).unwrap()
@@ -138,7 +165,12 @@ impl Setup {
 }
 
 pub fn git(cwd: &Path, args: &[&str]) -> String {
-    let o = Command::new("git").args(["-c", "user.name=t", "-c", "user.email=t@t"]).args(args).current_dir(cwd).output().unwrap();
+    let o = Command::new("git")
+        .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+        .args(args)
+        .current_dir(cwd)
+        .output()
+        .unwrap();
     assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
     String::from_utf8_lossy(&o.stdout).trim().into()
 }

@@ -16,7 +16,14 @@ fn outgoing_body(author: &Author, body: &str) -> String {
     if author.is_agent() { with_agent_marker(body, &author.name) } else { body.into() }
 }
 fn thread_input(o: &Op, t: &NewThread) -> ReviewThreadInput {
-    ReviewThreadInput { path: t.path.clone(), side: t.side, line: t.line, start_line: t.start_line, start_side: t.start_line.map(|_| t.side), body: outgoing_body(&o.author, &t.body) }
+    ReviewThreadInput {
+        path: t.path.clone(),
+        side: t.side,
+        line: t.line,
+        start_line: t.start_line,
+        start_side: t.start_line.map(|_| t.side),
+        body: outgoing_body(&o.author, &t.body),
+    }
 }
 
 /// De dónde salen el cliente y el repo local de cada PR.
@@ -64,7 +71,11 @@ impl<S: Sources> Syncer<S> {
         let _guard = self.lock(r).await;
         // Una op que quedó "sending" es de una corrida que murió a mitad de camino.
         for o in self.store.ops(r).iter().filter(|o| o.status == Status::Sending) {
-            self.fail(r, o, "The app closed while this was being sent. Check whether it reached GitHub before retrying.".into())?;
+            self.fail(
+                r,
+                o,
+                "The app closed while this was being sent. Check whether it reached GitHub before retrying.".into(),
+            )?;
         }
         self.pull(r).await?;
         self.push(r).await
@@ -99,7 +110,8 @@ impl<S: Sources> Syncer<S> {
                 None => {
                     t.outdated = true;
                     if queued {
-                        (o.status, o.error) = (Status::Failed, Some("The code changed before this was published".into()));
+                        (o.status, o.error) =
+                            (Status::Failed, Some("The code changed before this was published".into()));
                     }
                 }
             }
@@ -111,7 +123,13 @@ impl<S: Sources> Syncer<S> {
     /// Borra las ops enviadas que ya aparecen en la foto.
     fn sweep(&self, r: &PrRef) -> Result<()> {
         let s = self.store.require_snapshot(r)?;
-        let known: HashSet<&str> = s.threads.iter().flat_map(|t| &t.comments).map(|c| c.id.as_str()).chain(s.timeline.iter().map(|t| t.id.as_str())).collect();
+        let known: HashSet<&str> = s
+            .threads
+            .iter()
+            .flat_map(|t| &t.comments)
+            .map(|c| c.id.as_str())
+            .chain(s.timeline.iter().map(|t| t.id.as_str()))
+            .collect();
         for o in self.store.ops(r) {
             if o.status == Status::Sent && o.remote_id.as_deref().is_some_and(|id| known.contains(id)) {
                 self.store.delete_op(r, &o.id)?;
@@ -137,7 +155,9 @@ impl<S: Sources> Syncer<S> {
             }
             let Some(snap) = self.store.snapshot(r) else { return Ok(()) };
             let remote = thread_id.as_deref().and_then(|id| remote_thread(&snap, id));
-            if matches!(o.action, Action::Reply { .. } | Action::Resolve { .. }) && (remote.is_none() || thread_id.as_ref().is_some_and(|id| stuck.contains(id))) {
+            if matches!(o.action, Action::Reply { .. } | Action::Resolve { .. })
+                && (remote.is_none() || thread_id.as_ref().is_some_and(|id| stuck.contains(id)))
+            {
                 continue; // el thread todavía es draft, o hay algo trabado antes: se respeta el orden
             }
             match self.send(r, &o, snap, remote).await? {
@@ -171,16 +191,27 @@ impl<S: Sources> Syncer<S> {
 
     async fn deliver(&self, r: &PrRef, o: &Op, mut snap: Snapshot, remote: String) -> Result<()> {
         let gh = self.gh(r)?;
-        let sent = |id: String| self.store.save_op(r, &Op { status: Status::Sent, error: None, remote_id: Some(id), ..o.clone() });
+        let sent = |id: String| {
+            self.store.save_op(r, &Op { status: Status::Sent, error: None, remote_id: Some(id), ..o.clone() })
+        };
         match &o.action {
             Action::Thread(t) => {
-                let review = gh.submit_review(&snap.id, &snap.item.head_sha, ReviewEvent::Comment, "", &[thread_input(o, t)]).await?;
+                let review = gh
+                    .submit_review(&snap.id, &snap.item.head_sha, ReviewEvent::Comment, "", &[thread_input(o, t)])
+                    .await?;
                 self.adopt(r, &gh, &review, std::slice::from_ref(o)).await
             }
             Action::Comment { body } => {
                 let id = gh.add_comment(&snap.id, &outgoing_body(&o.author, body)).await?;
                 sent(id.clone())?;
-                snap.timeline.push(TimelineItem { id, kind: "comment".into(), author: snap.viewer.clone(), body: body.clone(), created_at: o.created_at.clone(), state: None });
+                snap.timeline.push(TimelineItem {
+                    id,
+                    kind: "comment".into(),
+                    author: snap.viewer.clone(),
+                    body: body.clone(),
+                    created_at: o.created_at.clone(),
+                    state: None,
+                });
                 self.store.save_snapshot(&snap)?;
                 self.sweep(r)
             }
@@ -206,7 +237,10 @@ impl<S: Sources> Syncer<S> {
     /// La mutation no devuelve los ids de los threads: se buscan por el review recién creado.
     async fn adopt(&self, r: &PrRef, gh: &GitHub, review_id: &str, ops: &[Op]) -> Result<()> {
         for o in ops {
-            self.store.save_op(r, &Op { status: Status::Sent, remote_id: Some(review_id.into()), error: None, ..o.clone() })?;
+            self.store.save_op(
+                r,
+                &Op { status: Status::Sent, remote_id: Some(review_id.into()), error: None, ..o.clone() },
+            )?;
         }
         let mut s = self.store.require_snapshot(r)?;
         let Ok(threads) = gh.threads(&s.id).await else { return Ok(()) }; // el próximo pull los adopta
@@ -222,9 +256,17 @@ impl<S: Sources> Syncer<S> {
         for o in self.store.ops(r).iter().filter(|o| o.status == Status::Sent) {
             let Some(n) = o.as_thread() else { continue };
             let body = outgoing_body(&o.author, &n.body);
-            let matches: Vec<&RemoteThread> = s.threads.iter().filter(|t| {
-                !taken.contains(&t.id) && t.path == n.path && t.comments.first().is_some_and(|c| c.review_id == o.remote_id && c.body.trim() == body.trim())
-            }).collect();
+            let matches: Vec<&RemoteThread> = s
+                .threads
+                .iter()
+                .filter(|t| {
+                    !taken.contains(&t.id)
+                        && t.path == n.path
+                        && t.comments
+                            .first()
+                            .is_some_and(|c| c.review_id == o.remote_id && c.body.trim() == body.trim())
+                })
+                .collect();
             let Some(t) = matches.iter().find(|t| t.line == Some(n.line)).or(matches.first()) else { continue };
             taken.insert(t.id.clone());
             s.aliases.insert(n.thread_id.clone(), t.id.clone());
@@ -239,7 +281,8 @@ impl<S: Sources> Syncer<S> {
     pub async fn submit_review(&self, r: &PrRef, event: ReviewEvent, body: &str, reviewed_sha: &str) -> Result<()> {
         let _guard = self.lock(r).await;
         let snap = self.store.require_snapshot(r)?;
-        let drafts: Vec<Op> = self.store.ops(r).into_iter().filter(|o| o.as_thread().is_some() && o.status == Status::Draft).collect();
+        let drafts: Vec<Op> =
+            self.store.ops(r).into_iter().filter(|o| o.as_thread().is_some() && o.status == Status::Draft).collect();
         if reviewed_sha != snap.item.head_sha {
             bail!("There are new commits. Update the diff before submitting your review.");
         }
@@ -281,7 +324,9 @@ impl<S: Sources> Syncer<S> {
 
     /// Reintenta algo que falló, o aprueba lo que propuso un agente.
     pub async fn retry(&self, r: &PrRef, op_id: &str) -> Result<()> {
-        if let Some(o) = self.store.ops(r).into_iter().find(|o| o.id == op_id && matches!(o.status, Status::Failed | Status::Held)) {
+        if let Some(o) =
+            self.store.ops(r).into_iter().find(|o| o.id == op_id && matches!(o.status, Status::Failed | Status::Held))
+        {
             self.store.save_op(r, &Op { status: Status::Queued, error: None, ..o })?;
         }
         self.flush(r).await
@@ -303,13 +348,23 @@ impl<S: Sources> Syncer<S> {
     pub async fn range(&self, r: &PrRef, base: &str, head: &str) -> Result<Vec<ChangedFile>> {
         let snap = self.store.require_snapshot(r)?;
         let viewed: HashSet<&str> = snap.files.iter().filter(|f| f.viewed).map(|f| f.path.as_str()).collect();
-        let mark = |mut f: ChangedFile| { f.viewed = viewed.contains(f.path.as_str()); f };
+        let mark = |mut f: ChangedFile| {
+            f.viewed = viewed.contains(f.path.as_str());
+            f
+        };
         if let Some(local) = self.sources.checkout(&r.repo) {
             if local.ensure(&r.repo, base).await && local.ensure(&r.repo, head).await {
                 // Después de un rebase, el diff directo también trae lo que entró por la base: se queda con lo del PR.
                 let linear = local.is_ancestor(base, head).await;
-                let mine: HashSet<&str> = snap.files.iter().flat_map(|f| [f.path.as_str(), f.old_path.as_str()]).collect();
-                return Ok(local.compare(base, head).await?.into_iter().filter(|f| linear || mine.contains(f.path.as_str())).map(mark).collect());
+                let mine: HashSet<&str> =
+                    snap.files.iter().flat_map(|f| [f.path.as_str(), f.old_path.as_str()]).collect();
+                return Ok(local
+                    .compare(base, head)
+                    .await?
+                    .into_iter()
+                    .filter(|f| linear || mine.contains(f.path.as_str()))
+                    .map(mark)
+                    .collect());
             }
         }
         let gh = self.gh(r)?;
@@ -318,11 +373,24 @@ impl<S: Sources> Syncer<S> {
             return Ok(c.files.into_iter().map(mark).collect());
         }
         let (a, b) = try_join(gh.tree(&r.repo, base), gh.tree(&r.repo, head)).await?;
-        Ok(snap.files.iter().filter(|f| a.get(&f.path) != b.get(&f.path)).map(|f| ChangedFile {
-            old_path: f.path.clone(), additions: 0, deletions: 0,
-            status: if !a.contains_key(&f.path) { FileStatus::Added } else if !b.contains_key(&f.path) { FileStatus::Removed } else { FileStatus::Modified },
-            ..f.clone()
-        }).collect())
+        Ok(snap
+            .files
+            .iter()
+            .filter(|f| a.get(&f.path) != b.get(&f.path))
+            .map(|f| ChangedFile {
+                old_path: f.path.clone(),
+                additions: 0,
+                deletions: 0,
+                status: if !a.contains_key(&f.path) {
+                    FileStatus::Added
+                } else if !b.contains_key(&f.path) {
+                    FileStatus::Removed
+                } else {
+                    FileStatus::Modified
+                },
+                ..f.clone()
+            })
+            .collect())
     }
 
     /// Deja en disco el código que rodea a cada thread, para que el agente tenga contexto sin red.
@@ -340,9 +408,15 @@ impl<S: Sources> Syncer<S> {
 pub fn code_at(s: &Snapshot, side: Side, path: &str) -> (String, String) {
     match side {
         Side::Right => (path.into(), s.item.head_sha.clone()),
-        Side::Left => (s.files.iter().find(|f| f.path == path).map_or_else(|| path.into(), |f| f.old_path.clone()), s.merge_base_sha.clone()),
+        Side::Left => (
+            s.files.iter().find(|f| f.path == path).map_or_else(|| path.into(), |f| f.old_path.clone()),
+            s.merge_base_sha.clone(),
+        ),
     }
 }
 fn remote_thread(s: &Snapshot, id: &str) -> Option<String> {
-    s.aliases.get(id).cloned().or_else(|| display_ids(s).into_iter().find(|(_, shown)| shown == id).map(|(remote, _)| remote.into()))
+    s.aliases
+        .get(id)
+        .cloned()
+        .or_else(|| display_ids(s).into_iter().find(|(_, shown)| shown == id).map(|(remote, _)| remote.into()))
 }

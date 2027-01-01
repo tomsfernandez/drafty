@@ -24,11 +24,13 @@ pub fn relocate(before: &str, after: &str, line: u32, start_line: Option<u32>) -
         if window != target {
             continue;
         }
-        let context = (1..=3).map(|d| {
-            let above = first > d && i >= d && a[first - 1 - d] == b[i - d];
-            let below = a.get(last - 1 + d).is_some_and(|l| b.get(i + target.len() - 1 + d) == Some(l));
-            i64::from(above) + i64::from(below)
-        }).sum::<i64>();
+        let context = (1..=3)
+            .map(|d| {
+                let above = first > d && i >= d && a[first - 1 - d] == b[i - d];
+                let below = a.get(last - 1 + d).is_some_and(|l| b.get(i + target.len() - 1 + d) == Some(l));
+                i64::from(above) + i64::from(below)
+            })
+            .sum::<i64>();
         let score = context * 1_000_000 - (i as i64 + 1 - first as i64).abs();
         if best.is_none_or(|(s, _)| score > s) {
             best = Some((score, i + 1));

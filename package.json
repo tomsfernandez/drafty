@@ -10,9 +10,15 @@
     "demo": "node scripts/demo.mjs",
     "dist": "tauri build",
     "typecheck": "tsc --noEmit",
+    "format": "biome format --write && cargo fmt --manifest-path src-tauri/Cargo.toml",
+    "lint": "npm run lint:ui && npm run lint:rust",
+    "lint:ui": "biome ci --error-on-warnings",
+    "lint:rust": "cargo fmt --check --manifest-path src-tauri/Cargo.toml && cargo clippy --all-targets --manifest-path src-tauri/Cargo.toml -- -D warnings",
+    "lint:fix": "biome check --write && cargo clippy --fix --allow-dirty --allow-staged --all-targets --manifest-path src-tauri/Cargo.toml && cargo fmt --manifest-path src-tauri/Cargo.toml",
     "test": "npm run typecheck && GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_COUNT=0 sh -c 'npm run build:ui && cargo test --manifest-path src-tauri/Cargo.toml && node --test \"test/*.test.mjs\"'"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.12",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "@octokit/graphql-schema": "^16.0.0",
     "@tauri-apps/api": "^2.13.0",

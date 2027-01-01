@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow};
 use chrono::Utc;
-use futures::future::{BoxFuture, Either, try_join, try_join3};
 use futures::FutureExt;
+use futures::future::{BoxFuture, Either, try_join, try_join3};
 use reqwest::{Client, Method, Response, header};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -88,19 +88,25 @@ pub struct GitHub {
 /// Los overrides son para tests y demo: DRAFTY_API, y DRAFTY_ENDPOINTS como {"host": "http://…"}.
 fn endpoints(host: Option<&str>) -> (String, String) {
     let Some(host) = host else {
-        let api = std::env::var("DRAFTY_API").ok().filter(|a| !a.is_empty()).unwrap_or_else(|| "https://api.github.com".into());
+        let api = std::env::var("DRAFTY_API")
+            .ok()
+            .filter(|a| !a.is_empty())
+            .unwrap_or_else(|| "https://api.github.com".into());
         return (api.clone(), format!("{api}/graphql"));
     };
-    let overrides: HashMap<String, String> = std::env::var("DRAFTY_ENDPOINTS").ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+    let overrides: HashMap<String, String> =
+        std::env::var("DRAFTY_ENDPOINTS").ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
     let base = overrides.get(host).cloned().unwrap_or_else(|| format!("https://{host}"));
     (format!("{base}/api/v3"), format!("{base}/api/graphql"))
 }
 
 fn percent_encode_path(path: &str) -> String {
-    path.bytes().map(|b| match b {
-        b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' => (b as char).to_string(),
-        _ => format!("%{b:02X}"),
-    }).collect()
+    path.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' => (b as char).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
 }
 
 impl GitHub {
@@ -110,8 +116,19 @@ impl GitHub {
         Self::at(token, host, rest_url, graphql_url)
     }
     pub fn at(token: &str, host: Option<&str>, rest_url: String, graphql_url: String) -> Result<Self> {
-        let http = Client::builder().user_agent("drafty").connect_timeout(Duration::from_secs(10)).timeout(Duration::from_secs(30)).build()?;
-        Ok(Self { host: host.map(Into::into), token: Arc::new(Mutex::new(token.into())), renew: None, rest_url, graphql_url, http })
+        let http = Client::builder()
+            .user_agent("drafty")
+            .connect_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(30))
+            .build()?;
+        Ok(Self {
+            host: host.map(Into::into),
+            token: Arc::new(Mutex::new(token.into())),
+            renew: None,
+            rest_url,
+            graphql_url,
+            http,
+        })
     }
     /// De dónde sacar un token nuevo si GitHub rechaza el actual: los de `gh` vencen.
     pub fn renewing(mut self, renew: impl Fn() -> BoxFuture<'static, Option<String>> + Send + Sync + 'static) -> Self {
@@ -132,7 +149,14 @@ impl GitHub {
         }
         first
     }
-    async fn send(&self, method: Method, url: String, accept: &str, body: Option<&Value>, token: &str) -> Result<Response> {
+    async fn send(
+        &self,
+        method: Method,
+        url: String,
+        accept: &str,
+        body: Option<&Value>,
+        token: &str,
+    ) -> Result<Response> {
         let mut req = self.http.request(method, url).bearer_auth(token).header(header::ACCEPT, accept);
         if let Some(b) = body {
             req = req.json(b);
@@ -151,7 +175,10 @@ impl GitHub {
         }
         let text = res.text().await.unwrap_or_default();
         let limited = status == 429 || (status == 403 && text.to_lowercase().contains("rate limit"));
-        let detail = serde_json::from_str::<Value>(&text).ok().and_then(|v| v["message"].as_str().map(String::from)).unwrap_or_else(|| text.chars().take(300).collect());
+        let detail = serde_json::from_str::<Value>(&text)
+            .ok()
+            .and_then(|v| v["message"].as_str().map(String::from))
+            .unwrap_or_else(|| text.chars().take(300).collect());
         let message = match status {
             _ if limited => "GitHub rate limit; it will retry on its own".into(),
             401 => "The GitHub token is invalid or expired".into(),
@@ -161,7 +188,8 @@ impl GitHub {
     }
 
     async fn rest(&self, path: String) -> Result<Value> {
-        let res = self.request(Method::GET, format!("{}{path}", self.rest_url), "application/vnd.github+json", None).await?;
+        let res =
+            self.request(Method::GET, format!("{}{path}", self.rest_url), "application/vnd.github+json", None).await?;
         Ok(res.json().await?)
     }
 
@@ -176,7 +204,12 @@ impl GitHub {
         let body = json!({ "query": query, "variables": variables });
         let res = self.request(Method::POST, self.graphql_url.clone(), "application/json", Some(&body)).await?;
         // Si la respuesta se corta a la mitad, la mutation pudo haber entrado.
-        let mut out: Value = res.json().await.map_err(|e| GitHubError { message: format!("Incomplete response from GitHub ({e})"), status: 0, not_sent: false, uncertain: true })?;
+        let mut out: Value = res.json().await.map_err(|e| GitHubError {
+            message: format!("Incomplete response from GitHub ({e})"),
+            status: 0,
+            not_sent: false,
+            uncertain: true,
+        })?;
         let errors = out["errors"].take();
         let error = errors.as_array().filter(|e| !e.is_empty()).map(|errors| {
             let message = errors.iter().filter_map(|e| e["message"].as_str()).collect::<Vec<_>>().join("; ");
@@ -196,7 +229,10 @@ impl GitHub {
     /// Los primeros 50, y cuántos hay en total.
     pub async fn search_count(&self, q: &str) -> Result<(Vec<PrListItem>, u64)> {
         let data = self.gql(queries::SEARCH, json!({ "q": q })).await?;
-        let items = list(&data["search"]["nodes"]).filter(|n| n["number"].is_u64()).map(|n| list_item(n, self.repo_ref(&n["repository"]))).collect();
+        let items = list(&data["search"]["nodes"])
+            .filter(|n| n["number"].is_u64())
+            .map(|n| list_item(n, self.repo_ref(&n["repository"])))
+            .collect();
         Ok((items, data["search"]["issueCount"].as_u64().unwrap_or(0)))
     }
 
@@ -204,9 +240,15 @@ impl GitHub {
         RepoRef { host: self.host.clone(), owner: text(&n["owner"]["login"]), repo: text(&n["name"]) }
     }
     fn repo_items(&self, nodes: &Value) -> Vec<RepoItem> {
-        list(nodes).filter(|n| n["name"].is_string()).map(|n| RepoItem {
-            repo: self.repo_ref(n), private: n["isPrivate"] == true, pushed_at: optional(&n["pushedAt"]), open_prs: n["pullRequests"]["totalCount"].as_u64().unwrap_or(0),
-        }).collect()
+        list(nodes)
+            .filter(|n| n["name"].is_string())
+            .map(|n| RepoItem {
+                repo: self.repo_ref(n),
+                private: n["isPrivate"] == true,
+                pushed_at: optional(&n["pushedAt"]),
+                open_prs: n["pullRequests"]["totalCount"].as_u64().unwrap_or(0),
+            })
+            .collect()
     }
     /// Los repos a los que llega la cuenta, del último push al más viejo. Hasta 500: al resto se llega con `find_repos`.
     pub async fn repos(&self) -> Result<(Vec<RepoItem>, Option<GitHubError>)> {
@@ -250,21 +292,43 @@ impl GitHub {
     }
 
     pub async fn threads(&self, pr_id: &str) -> Result<Vec<RemoteThread>> {
-        Ok(self.pages(queries::THREADS, pr_id, "reviewThreads").await?.iter().map(|t| RemoteThread {
-            id: text(&t["id"]), path: text(&t["path"]), side: if t["diffSide"] == "LEFT" { Side::Left } else { Side::Right },
-            line: number(&t["line"]), start_line: number(&t["startLine"]), original_line: number(&t["originalLine"]),
-            resolved: t["isResolved"] == true, outdated: t["isOutdated"] == true,
-            comments: list(&t["comments"]["nodes"]).map(|c| RemoteComment {
-                id: text(&c["id"]), review_id: optional(&c["pullRequestReview"]["id"]), login: login(&c["author"]), mine: c["viewerDidAuthor"] == true,
-                body: text(&c["body"]), created_at: text(&c["createdAt"]), pending: c["state"] == "PENDING",
-            }).collect(),
-        }).collect())
+        Ok(self
+            .pages(queries::THREADS, pr_id, "reviewThreads")
+            .await?
+            .iter()
+            .map(|t| RemoteThread {
+                id: text(&t["id"]),
+                path: text(&t["path"]),
+                side: if t["diffSide"] == "LEFT" { Side::Left } else { Side::Right },
+                line: number(&t["line"]),
+                start_line: number(&t["startLine"]),
+                original_line: number(&t["originalLine"]),
+                resolved: t["isResolved"] == true,
+                outdated: t["isOutdated"] == true,
+                comments: list(&t["comments"]["nodes"])
+                    .map(|c| RemoteComment {
+                        id: text(&c["id"]),
+                        review_id: optional(&c["pullRequestReview"]["id"]),
+                        login: login(&c["author"]),
+                        mine: c["viewerDidAuthor"] == true,
+                        body: text(&c["body"]),
+                        created_at: text(&c["createdAt"]),
+                        pending: c["state"] == "PENDING",
+                    })
+                    .collect(),
+            })
+            .collect())
     }
 
     async fn files(&self, r: &PrRef) -> Result<Vec<ChangedFile>> {
         let mut out = vec![];
         for page in 1..=30 {
-            let batch = self.rest(format!("/repos/{}/{}/pulls/{}/files?per_page=100&page={page}", r.repo.owner, r.repo.repo, r.number)).await?;
+            let batch = self
+                .rest(format!(
+                    "/repos/{}/{}/pulls/{}/files?per_page=100&page={page}",
+                    r.repo.owner, r.repo.repo, r.number
+                ))
+                .await?;
             let n = out.len();
             out.extend(list(&batch).map(changed_file));
             if out.len() - n < 100 {
@@ -276,7 +340,10 @@ impl GitHub {
 
     pub async fn compare(&self, r: &RepoRef, base: &str, head: &str) -> Result<Comparison> {
         let c = self.rest(format!("/repos/{}/{}/compare/{base}...{head}", r.owner, r.repo)).await?;
-        Ok(Comparison { merge_base: text(&c["merge_base_commit"]["sha"]), files: list(&c["files"]).map(changed_file).collect() })
+        Ok(Comparison {
+            merge_base: text(&c["merge_base_commit"]["sha"]),
+            files: list(&c["files"]).map(changed_file).collect(),
+        })
     }
 
     /// path -> sha del blob, para comparar dos commits sin historia en común.
@@ -286,7 +353,8 @@ impl GitHub {
     }
 
     pub async fn content(&self, r: &RepoRef, sha: &str, path: &str) -> Result<String> {
-        let url = format!("{}/repos/{}/{}/contents/{}?ref={sha}", self.rest_url, r.owner, r.repo, percent_encode_path(path));
+        let url =
+            format!("{}/repos/{}/{}/contents/{}?ref={sha}", self.rest_url, r.owner, r.repo, percent_encode_path(path));
         match self.request(Method::GET, url, "application/vnd.github.raw", None).await {
             Ok(res) => Ok(String::from_utf8_lossy(&res.bytes().await?).into_owned()),
             Err(e) if e.downcast_ref::<GitHubError>().is_some_and(|e| e.status == 404) => Ok(String::new()),
@@ -301,60 +369,111 @@ impl GitHub {
     }
 
     pub async fn pull_request(&self, r: &PrRef, prev: Option<Snapshot>) -> Result<Snapshot> {
-        let data = self.gql(queries::PR, json!({ "owner": r.repo.owner, "repo": r.repo.repo, "number": r.number })).await?;
+        let data =
+            self.gql(queries::PR, json!({ "owner": r.repo.owner, "repo": r.repo.repo, "number": r.number })).await?;
         let p = &data["repository"]["pullRequest"];
         if p.is_null() {
             return Err(anyhow!("Could not find {}", r.key()));
         }
         let (id, base, head) = (text(&p["id"]), text(&p["baseRefOid"]), text(&p["headRefOid"]));
         let (aliases, same_code) = match prev {
-            Some(s) => (s.aliases, (s.item.head_sha == head && s.base_sha == base).then_some((s.files, s.merge_base_sha))),
+            Some(s) => {
+                (s.aliases, (s.item.head_sha == head && s.base_sha == base).then_some((s.files, s.merge_base_sha)))
+            }
             None => Default::default(),
         };
         let code = match same_code {
             Some(c) => Either::Left(async { Ok(c) }),
-            None => Either::Right(try_join(self.files(r), self.compare(&r.repo, &base, &head).map(|c| c.map(|c| c.merge_base)))),
+            None => Either::Right(try_join(
+                self.files(r),
+                self.compare(&r.repo, &base, &head).map(|c| c.map(|c| c.merge_base)),
+            )),
         };
-        let (threads, viewed, (mut files, merge_base_sha)) = try_join3(self.threads(&id), self.pages(queries::VIEWED, &id, "files"), code).await?;
-        let viewed: Vec<String> = viewed.iter().filter(|f| f["viewerViewedState"] == "VIEWED").map(|f| text(&f["path"])).collect();
+        let (threads, viewed, (mut files, merge_base_sha)) =
+            try_join3(self.threads(&id), self.pages(queries::VIEWED, &id, "files"), code).await?;
+        let viewed: Vec<String> =
+            viewed.iter().filter(|f| f["viewerViewedState"] == "VIEWED").map(|f| text(&f["path"])).collect();
         for f in &mut files {
             f.viewed = viewed.contains(&f.path);
         }
         let item = |kind: &str, v: &Value| TimelineItem {
-            id: text(&v["id"]), kind: kind.into(), author: login(&v["author"]), body: text(&v["body"]), created_at: text(&v["createdAt"]), state: optional(&v["state"]),
+            id: text(&v["id"]),
+            kind: kind.into(),
+            author: login(&v["author"]),
+            body: text(&v["body"]),
+            created_at: text(&v["createdAt"]),
+            state: optional(&v["state"]),
         };
-        let mut timeline: Vec<_> = list(&p["comments"]["nodes"]).map(|c| item("comment", c))
-            .chain(list(&p["reviews"]["nodes"]).filter(|v| v["state"] != "PENDING" && (v["body"] != "" || v["state"] != "COMMENTED")).map(|v| item("review", v)))
+        let mut timeline: Vec<_> = list(&p["comments"]["nodes"])
+            .map(|c| item("comment", c))
+            .chain(
+                list(&p["reviews"]["nodes"])
+                    .filter(|v| v["state"] != "PENDING" && (v["body"] != "" || v["state"] != "COMMENTED"))
+                    .map(|v| item("review", v)),
+            )
             .collect();
         timeline.sort_by(|a, b| a.created_at.cmp(&b.created_at));
         let latest = &p["viewerLatestReview"];
         let rollup = &p["commits"]["nodes"][0]["commit"]["statusCheckRollup"];
         Ok(Snapshot {
             item: list_item(p, r.repo.clone()),
-            url: text(&p["url"]), body: text(&p["body"]), viewer: text(&data["viewer"]["login"]),
-            base_ref: text(&p["baseRefName"]), head_owner: optional(&p["headRepositoryOwner"]["login"]),
+            url: text(&p["url"]),
+            body: text(&p["body"]),
+            viewer: text(&data["viewer"]["login"]),
+            base_ref: text(&p["baseRefName"]),
+            head_owner: optional(&p["headRepositoryOwner"]["login"]),
             last_reviewed_sha: optional(&latest["commit"]["oid"]).filter(|_| latest["state"] != "PENDING"),
             has_remote_pending_review: list(&p["pending"]["nodes"]).any(|n| n["viewerDidAuthor"] == true),
-            commits: list(&p["history"]["nodes"]).map(|n| &n["commit"]).map(|c| Commit {
-                sha: text(&c["oid"]), parent: optional(&c["parents"]["nodes"][0]["oid"]), message: text(&c["messageHeadline"]),
-                author: text(&c["author"]["name"]), date: text(&c["committedDate"]),
-            }).collect(),
-            check_runs: list(&rollup["contexts"]["nodes"]).map(|c| if c["__typename"] == "CheckRun" {
-                Check { name: text(&c["name"]), status: optional(&c["conclusion"]).unwrap_or_else(|| text(&c["status"])), url: optional(&c["detailsUrl"]) }
-            } else {
-                Check { name: text(&c["context"]), status: text(&c["state"]), url: optional(&c["targetUrl"]) }
-            }).collect(),
-            id, base_sha: base, merge_base_sha, files, timeline, threads, aliases, synced_at: iso(Utc::now()),
+            commits: list(&p["history"]["nodes"])
+                .map(|n| &n["commit"])
+                .map(|c| Commit {
+                    sha: text(&c["oid"]),
+                    parent: optional(&c["parents"]["nodes"][0]["oid"]),
+                    message: text(&c["messageHeadline"]),
+                    author: text(&c["author"]["name"]),
+                    date: text(&c["committedDate"]),
+                })
+                .collect(),
+            check_runs: list(&rollup["contexts"]["nodes"])
+                .map(|c| {
+                    if c["__typename"] == "CheckRun" {
+                        Check {
+                            name: text(&c["name"]),
+                            status: optional(&c["conclusion"]).unwrap_or_else(|| text(&c["status"])),
+                            url: optional(&c["detailsUrl"]),
+                        }
+                    } else {
+                        Check { name: text(&c["context"]), status: text(&c["state"]), url: optional(&c["targetUrl"]) }
+                    }
+                })
+                .collect(),
+            id,
+            base_sha: base,
+            merge_base_sha,
+            files,
+            timeline,
+            threads,
+            aliases,
+            synced_at: iso(Utc::now()),
         })
     }
 
-    pub async fn submit_review(&self, pr_id: &str, commit: &str, event: ReviewEvent, body: &str, threads: &[ReviewThreadInput]) -> Result<String> {
+    pub async fn submit_review(
+        &self,
+        pr_id: &str,
+        commit: &str,
+        event: ReviewEvent,
+        body: &str,
+        threads: &[ReviewThreadInput],
+    ) -> Result<String> {
         let body = (!body.is_empty()).then_some(body);
         let data = self.gql(queries::ADD_REVIEW, json!({ "input": { "pullRequestId": pr_id, "commitOID": commit, "event": event, "body": body, "threads": threads } })).await?;
         created(&data["addPullRequestReview"]["pullRequestReview"]["id"])
     }
     pub async fn reply(&self, thread_id: &str, body: &str) -> Result<String> {
-        let data = self.gql(queries::ADD_REPLY, json!({ "input": { "pullRequestReviewThreadId": thread_id, "body": body } })).await?;
+        let data = self
+            .gql(queries::ADD_REPLY, json!({ "input": { "pullRequestReviewThreadId": thread_id, "body": body } }))
+            .await?;
         created(&data["addPullRequestReviewThreadReply"]["comment"]["id"])
     }
     pub async fn add_comment(&self, pr_id: &str, body: &str) -> Result<String> {
@@ -362,10 +481,17 @@ impl GitHub {
         created(&data["addComment"]["commentEdge"]["node"]["id"])
     }
     pub async fn set_resolved(&self, thread_id: &str, resolved: bool) -> Result<()> {
-        self.gql(if resolved { queries::RESOLVE } else { queries::UNRESOLVE }, json!({ "id": thread_id })).await.map(drop)
+        self.gql(if resolved { queries::RESOLVE } else { queries::UNRESOLVE }, json!({ "id": thread_id }))
+            .await
+            .map(drop)
     }
     pub async fn set_viewed(&self, pr_id: &str, path: &str, viewed: bool) -> Result<()> {
-        self.gql(if viewed { queries::MARK_VIEWED } else { queries::UNMARK_VIEWED }, json!({ "id": pr_id, "path": path })).await.map(drop)
+        self.gql(
+            if viewed { queries::MARK_VIEWED } else { queries::UNMARK_VIEWED },
+            json!({ "id": pr_id, "path": path }),
+        )
+        .await
+        .map(drop)
     }
 }
 
@@ -392,18 +518,31 @@ fn list_item(n: &Value, repo: RepoRef) -> PrListItem {
     let count = |k: &str| n[k].as_u64().unwrap_or_default();
     PrListItem {
         pr: PrRef { repo, number: count("number") },
-        title: text(&n["title"]), head_ref: text(&n["headRefName"]), head_sha: text(&n["headRefOid"]), author: login(&n["author"]),
-        is_draft: n["isDraft"] == true, state: text(&n["state"]), updated_at: text(&n["updatedAt"]),
-        additions: count("additions"), deletions: count("deletions"), changed_files: count("changedFiles"), comments: count("totalCommentsCount"),
-        review_decision: optional(&n["reviewDecision"]), checks: optional(&n["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["state"]),
+        title: text(&n["title"]),
+        head_ref: text(&n["headRefName"]),
+        head_sha: text(&n["headRefOid"]),
+        author: login(&n["author"]),
+        is_draft: n["isDraft"] == true,
+        state: text(&n["state"]),
+        updated_at: text(&n["updatedAt"]),
+        additions: count("additions"),
+        deletions: count("deletions"),
+        changed_files: count("changedFiles"),
+        comments: count("totalCommentsCount"),
+        review_decision: optional(&n["reviewDecision"]),
+        checks: optional(&n["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["state"]),
     }
 }
 fn changed_file(f: &Value) -> ChangedFile {
     let path = text(&f["filename"]);
     ChangedFile {
-        old_path: optional(&f["previous_filename"]).unwrap_or_else(|| path.clone()), path,
+        old_path: optional(&f["previous_filename"]).unwrap_or_else(|| path.clone()),
+        path,
         status: serde_json::from_value(f["status"].clone()).unwrap_or(FileStatus::Modified),
-        additions: f["additions"].as_u64().unwrap_or_default(), deletions: f["deletions"].as_u64().unwrap_or_default(),
-        patch: optional(&f["patch"]), viewed: false, version: None,
+        additions: f["additions"].as_u64().unwrap_or_default(),
+        deletions: f["deletions"].as_u64().unwrap_or_default(),
+        patch: optional(&f["patch"]),
+        viewed: false,
+        version: None,
     }
 }

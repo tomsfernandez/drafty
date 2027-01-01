@@ -81,11 +81,11 @@ drafty reply t_1a2b3c4d "Listo"   # se guarda en disco; la app lo publica
 drafty wait                       # se queda esperando el próximo comentario
 ```
 
-| Tipo de comentario | Lo ve el agente | Sale a GitHub |
-|---|---|---|
-| Agent only | sí | nunca |
-| Add to review | sí, enseguida | cuando enviás el review |
-| Publish now | sí | sí |
+| Tipo de comentario | Lo ve el agente | Sale a GitHub           |
+| ------------------ | --------------- | ----------------------- |
+| Agent only         | sí              | nunca                   |
+| Add to review      | sí, enseguida   | cuando enviás el review |
+| Publish now        | sí              | sí                      |
 
 - Las respuestas del agente en threads públicos salen solas, con tu usuario y marcadas como de un agente. En "Connect agent" podés hacer que esperen tu OK.
 - Un agente puede proponer comentarios nuevos, pero no salen si no los aceptás.
@@ -112,12 +112,12 @@ Los bloques ` ```mermaid ` se dibujan en la descripción y en los comentarios. E
 - Si se corta la conexión y no se sabe si algo llegó, no se reenvía solo: queda marcado y decidís vos.
 - `REVIEW.md`, en la carpeta de cada PR, es la misma información para agentes que solo leen archivos.
 
-| Carpeta | Qué hay |
-|---|---|
-| `src-tauri/src` | todo lo que no es UI: store, cliente de GitHub, sync, repos locales, reviews de agentes, CLI y MCP |
-| `src-tauri/src/app.rs` | la ventana y lo que la UI le puede pedir a la app |
-| `src/renderer` | UI: React y el diff de Monaco |
-| `src/shared` | los tipos que comparten la UI y Rust |
+| Carpeta                   | Qué hay                                                                                                  |
+| ------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `src-tauri/src`           | todo lo que no es UI: store, cliente de GitHub, sync, repos locales, reviews de agentes, CLI y MCP       |
+| `src-tauri/src/app.rs`    | la ventana y lo que la UI le puede pedir a la app                                                        |
+| `src/renderer`            | UI: React y el diff de Monaco                                                                            |
+| `src/shared`              | los tipos que comparten la UI y Rust                                                                     |
 | `src-tauri/tests`, `test` | tests contra un GitHub de mentira que valida las queries con el schema oficial. Se corren con `npm test` |
 
 Lo que falta y las ideas están en [docs/FEATURES.md](docs/FEATURES.md).

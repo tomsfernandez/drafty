@@ -12,13 +12,26 @@ seed(gh)
 const { repo } = localRepo(`${home}/code`, gh)
 mkdirSync(home, { recursive: true })
 // Un "agente" que contesta siempre lo mismo, para probar el flujo sin gastar tokens.
-writeFileSync(`${home}/agente.mjs`, `await new Promise(r => setTimeout(r, 4000))
+writeFileSync(
+  `${home}/agente.mjs`,
+  `await new Promise(r => setTimeout(r, 4000))
 console.log(JSON.stringify({ summary: 'The retry can charge a customer twice.', comments: [
   { file: 'src/payments/service.ts', line: 15, body: '\`randomUUID()\` runs inside the retry callback, so every attempt gets a **new** idempotency key and the gateway can charge twice. Create the key once, before \`withRetry\`.' },
   { file: 'src/payments/retry.ts', line: 9, body: 'Without jitter, clients that failed together retry together.\\n\\n\`\`\`mermaid\\nsequenceDiagram\\n  Clients->>Gateway: charge (all at once)\\n  Gateway-->>Clients: timeout\\n  Clients->>Gateway: retry (all at once)\\n\`\`\`' }] }))
-`)
-writeFileSync(`${home}/settings.json`, JSON.stringify({ checkouts: { 'acme/shop': repo }, context: { 'acme/shop': ['docs/payments.md'] }, reviewers: [{ name: 'demo', command: `node '${home}/agente.mjs'` }] }))
-console.log(`Demo lista. Para hacer de agente, en otra terminal:\n\n  DRAFTY_HOME='${home}' src-tauri/target/debug/drafty list --pr acme/shop#7\n`)
+`,
+)
+writeFileSync(
+  `${home}/settings.json`,
+  JSON.stringify({
+    checkouts: { 'acme/shop': repo },
+    context: { 'acme/shop': ['docs/payments.md'] },
+    reviewers: [{ name: 'demo', command: `node '${home}/agente.mjs'` }],
+  }),
+)
+console.log(
+  `Demo lista. Para hacer de agente, en otra terminal:\n\n  DRAFTY_HOME='${home}' src-tauri/target/debug/drafty list --pr acme/shop#7\n`,
+)
 const env = { ...process.env, DRAFTY_HOME: home, DRAFTY_API: gh.url, DRAFTY_TOKEN: 'demo' }
-if (process.argv.includes('--server')) console.log(JSON.stringify(Object.fromEntries(['DRAFTY_HOME', 'DRAFTY_API', 'DRAFTY_TOKEN'].map(k => [k, env[k]]))))
+if (process.argv.includes('--server'))
+  console.log(JSON.stringify(Object.fromEntries(['DRAFTY_HOME', 'DRAFTY_API', 'DRAFTY_TOKEN'].map(k => [k, env[k]]))))
 else spawn('npx', ['tauri', 'dev', '--no-watch'], { stdio: 'inherit', env }).on('exit', () => process.exit())
