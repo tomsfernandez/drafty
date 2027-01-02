@@ -90,7 +90,8 @@ function register(hl: HighlighterCore, lang: string) {
     tokenize(line, state) {
       const { stack } = state as State
       if (line.length > 10_000) return { endState: state, tokens: [{ startIndex: 0, scopes: '' }] }
-      const out = grammar.tokenizeLine2(line, stack, 200)
+      // Sin límite de tiempo: la primera línea compila la gramática, y cortarla ahí la deja a medio pintar.
+      const out = grammar.tokenizeLine2(line, stack, 0)
       const tokens = Array.from({ length: out.tokens.length / 2 }, (_, i) => {
         const meta = out.tokens[2 * i + 1]
         return { startIndex: out.tokens[2 * i], scopes: `c${(meta >>> 15) & 511}s${(meta >>> 11) & 15}` }
