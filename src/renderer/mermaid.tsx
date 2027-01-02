@@ -75,8 +75,7 @@ interface Panel {
   title: string
   svg: string
 }
-async function drawDiff(text: string): Promise<Panel[]> {
-  const { before, after } = splitDiagram(text)
+async function drawDiff({ before, after }: { before: string | null; after: string }): Promise<Panel[]> {
   if (before === null) return [{ title: 'New', svg: await render(after) }]
   const [a, b] = [parse(await render(before)), parse(await render(after))]
   mark(a, b, 'gone')
@@ -86,6 +85,50 @@ async function drawDiff(text: string): Promise<Panel[]> {
     { title: 'After', svg: b.outerHTML },
   ]
 }
+/** Los paneles como botones que abren el visor. */
+const show = (all: Panel[], redraw: () => Promise<Panel[]>) =>
+  all.map(({ title, svg }, i) => {
+    const button = document.createElement('button')
+    button.className = 'diagram'
+    button.title = 'Open diagram'
+    button.setAttribute('aria-label', `Open diagram${title && `: ${title}`}`)
+    button.innerHTML = svg
+    if (title) button.prepend(Object.assign(document.createElement('b'), { textContent: title }))
+    button.onclick = () => openViewer(title || 'Diagram', async () => (await redraw())[i].svg)
+    return button
+  })
+const failure = (e: unknown) =>
+  Object.assign(document.createElement('div'), {
+    className: 'error',
+    textContent: `Could not draw this diagram: ${String(e instanceof Error ? e.message : e).split('\n')[0]}`,
+  })
+const onTheme = (draw: () => void) => {
+  const theme = new MutationObserver(draw)
+  theme.observe(document.documentElement, { attributeFilter: ['data-theme'] })
+  return () => theme.disconnect()
+}
+
+/** Dos diagramas, con lo que cambia marcado. Si son iguales, uno solo. */
+export function DiagramDiff({ before, after }: { before: string; after: string }) {
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    let live = true
+    const panels = () => (before === after ? drawOne(after) : drawDiff({ before: before || null, after }))
+    const draw = () =>
+      void panels().then(
+        all => live && box.current?.replaceChildren(...show(all, panels)),
+        e => live && box.current?.replaceChildren(failure(e)),
+      )
+    draw()
+    const off = onTheme(draw)
+    return () => {
+      live = false
+      off()
+    }
+  }, [before, after])
+  return <div ref={box} className="diagrams diagram-diff" />
+}
+
 const drawOne = async (source: string): Promise<Panel[]> => [{ title: '', svg: await render(source) }]
 
 /** Reemplaza los bloques ```mermaid y ```diff mermaid de un Markdown ya dibujado. */
@@ -99,43 +142,28 @@ export function drawDiagrams(root: HTMLElement) {
       isDiff = code.classList.contains('language-mermaid-diff'),
       box = document.createElement('div')
     box.className = isDiff ? 'diagrams diagram-diff' : 'diagrams'
-    const panels = () => (isDiff ? drawDiff(source) : drawOne(source))
+    const panels = () => (isDiff ? drawDiff(splitDiagram(source)) : drawOne(source))
     const draw = () =>
       panels().then(
         all => {
           if (!live) return
-          box.replaceChildren(
-            ...all.map(({ title, svg }, i) => {
-              const button = document.createElement('button')
-              button.className = 'diagram'
-              button.title = 'Open diagram'
-              button.setAttribute('aria-label', `Open diagram${title && `: ${title}`}`)
-              button.innerHTML = svg
-              if (title) button.prepend(Object.assign(document.createElement('b'), { textContent: title }))
-              button.onclick = () => openViewer(title || 'Diagram', async () => (await panels())[i].svg)
-              return button
-            }),
-          )
+          box.replaceChildren(...show(all, panels))
           if (pre.isConnected) pre.replaceWith(box)
         },
         e => {
           if (!live || !pre.isConnected || pre.nextElementSibling?.classList.contains('error')) return
-          const note = document.createElement('div')
-          note.className = 'error'
-          note.textContent = `Could not draw this diagram: ${String(e instanceof Error ? e.message : e).split('\n')[0]}`
-          pre.after(note)
+          pre.after(failure(e))
         },
       )
     void draw()
     return draw
   })
-  const theme = new MutationObserver(() => {
+  const off = onTheme(() => {
     for (const draw of boxes) void draw()
   })
-  theme.observe(document.documentElement, { attributeFilter: ['data-theme'] })
   return () => {
     live = false
-    theme.disconnect()
+    off()
   }
 }
 

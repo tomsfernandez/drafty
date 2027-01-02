@@ -56,7 +56,7 @@ En **Settings → Repos on your disk** elegís un repo o la carpeta que los cont
 
 - El código y los diffs salen de tu repo con git. Si falta un commit, lo trae con `git fetch`, sin mover branches ni tocar tus archivos.
 - La pantalla principal lista todos los worktrees, con su branch, lo que tienen sin commitear y su PR.
-- En el PR, el selector de cambios suma **On your disk, not pushed**: lo que hay en cada worktree y todavía no está en el PR. Se actualiza solo mientras el agente trabaja. Es de solo lectura: para comentar, volvé a "All changes".
+- En el PR, la lista de cambios suma **On your disk, not pushed**: lo que hay en cada worktree y todavía no está en el PR. Se actualiza solo mientras el agente trabaja. Es de solo lectura: para comentar, volvé a **All changes**.
 - **O** abre la línea en IntelliJ, VS Code o Cursor.
 
 Sin repo vinculado, todo se baja del API.
@@ -116,6 +116,15 @@ Un agente puede dibujar qué cambia con un bloque ` ```diff mermaid `: un solo d
 ````
 
 Los agentes ya saben el formato: pedíselo en un comentario, o tildá **Draw the change** en Agent review. También lo podés escribir vos.
+
+## Commit a commit
+
+Arriba de los archivos están todos los cambios juntos, lo nuevo desde tu último review y cada commit del PR. Con un click ves un commit solo; con ⇧ click sumás los que están en el medio. **,** y **.** van al anterior y al siguiente.
+
+- **History** (o **H**), con un archivo abierto, muestra solo los commits que lo tocaron, aunque haya cambiado de nombre. **,** y **.** pasan de uno a otro.
+- **Architecture** muestra cómo cambia la arquitectura, en todo el PR o en los commits que elijas. La dibuja un agente cuando se lo pedís, y Drafty marca lo que entra y lo que se va. Necesita el repo vinculado. Es la lectura de un agente: puede equivocarse.
+
+Se comenta sobre la última versión del PR: los commits anteriores son de solo lectura.
 
 ## Código y fuentes
 

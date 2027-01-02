@@ -132,6 +132,8 @@ impl Connections {
 struct Run {
     id: String,
     agent: String,
+    /// Dibuja la arquitectura, en vez de hacer un review.
+    architecture: bool,
     started_at: String,
     /// running | done | failed | cancelled
     status: &'static str,
@@ -581,22 +583,27 @@ impl App {
         if req.agents.is_empty() {
             bail!("Choose at least one agent");
         }
-        let (app, pr) = (self.clone(), r.clone());
+        let (app, pr, architecture) = (self.clone(), r.clone(), req.architecture);
         let shared = async move {
             let docs = app.refresh_context(&pr.repo).await.unwrap_or_default();
             let ws = Workspace::prepare(&app.store, &snap, &checkout, &docs).await.map_err(|e| format!("{e:#}"))?;
+            if architecture {
+                ws.add_commits(&snap, &checkout).await.map_err(|e| format!("{e:#}"))?;
+            }
             Ok::<_, String>(Arc::new((ws, snap)))
         };
         let shared = futures::FutureExt::shared(futures::FutureExt::boxed(shared));
         let mut runs = self.runs.lock().unwrap();
         for agent in &req.agents {
-            if runs.iter().any(|t| t.pr == r && t.run.agent == *agent && t.run.status == "running") {
+            let same = |t: &RunTask| t.pr == r && t.run.agent == *agent && t.run.architecture == architecture;
+            if runs.iter().any(|t| same(t) && t.run.status == "running") {
                 continue;
             }
-            runs.retain(|t| !(t.pr == r && t.run.agent == *agent)); // el pedido nuevo reemplaza al anterior
+            runs.retain(|t| !same(t)); // el pedido nuevo reemplaza al anterior
             let run = Run {
                 id: random_id::<6>(),
                 agent: agent.clone(),
+                architecture,
                 started_at: drafty_core::store::iso(chrono::Utc::now()),
                 status: "running",
                 summary: String::new(),
@@ -633,7 +640,9 @@ impl App {
         drop(runs);
         self.emit(json!({ "type": "runs", "ref": r }));
         self.changed(r);
-        let body = if run.status == "done" {
+        let body = if run.architecture {
+            if run.status == "done" { "The architecture is drawn" } else { "Could not draw the architecture" }.into()
+        } else if run.status == "done" {
             format!("Review finished: {} comment{}", run.comments, if run.comments == 1 { "" } else { "s" })
         } else {
             "The review failed".into()
@@ -759,6 +768,11 @@ async fn call(app: &Shared, method: &str, a: Value) -> Result<Value> {
             let (r, base, head): (PrRef, String, String) = args(a)?;
             json!(app.syncer.range(&r, &base, &head).await?)
         }
+        "history" => {
+            let (r, path): (PrRef, String) = args(a)?;
+            json!(app.syncer.history(&r, &path).await?)
+        }
+        "architecture" => json!(store.architecture(&one(a)?)),
         "file" => {
             let (r, base, head, f) = args(a)?;
             app.file(r, base, head, f).await?

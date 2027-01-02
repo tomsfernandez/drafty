@@ -249,6 +249,61 @@ async fn with_a_linked_repo_code_comes_from_disk() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn follows_a_file_through_commits_and_renames() {
+    let (t, r) = linked().await;
+    git(&r.clone, &["mv", "old name.ts", "ñ nuevo.ts"]);
+    let moved = commit(&r.clone, &[("a.ts", "one\n")], "muda");
+    let last = commit(&r.clone, &[("ñ nuevo.ts", "x1\nx2\nx3\nX4\n")], "cambia");
+    let mut snap = t.store.snapshot(&t.pr).unwrap();
+    snap.item.head_sha = last.clone();
+    let add = |sha: &str| Commit { sha: sha.into(), ..snap.commits[0].clone() };
+    snap.commits = [&r.first, &moved, &last].map(|s| add(s)).to_vec();
+    t.store.save_snapshot(&snap).unwrap();
+    let see = async |path: &str| -> Vec<(String, String)> {
+        t.syncer.history(&t.pr, path).await.unwrap().into_iter().map(|c| (c.sha, c.path)).collect()
+    };
+    let at = |sha: &str, path: &str| (sha.to_string(), path.to_string());
+    assert_eq!(see("ñ nuevo.ts").await, [at(&moved, "ñ nuevo.ts"), at(&last, "ñ nuevo.ts")]);
+    assert_eq!(see("a.ts").await, [at(&r.first, "a.ts"), at(&moved, "a.ts")]);
+    assert_eq!(see("no.ts").await, []);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_draws_the_architecture_of_each_commit() {
+    let (t, r) = linked().await;
+    let (script, seen) = (t.root.join("agente.sh"), t.root.join("seen"));
+    let answer = json!({ "summary": "Suma B", "before": "flowchart LR\n  A", "steps": [
+        { "commit": &r.head[..10], "summary": "aparece B", "diagram": "```mermaid\nflowchart LR\n  A --> B\n```" },
+        { "commit": "0123456789", "diagram": "flowchart LR\n  X" },
+    ]});
+    std::fs::write(
+        &script,
+        format!("cat > {0}.prompt; cat .drafty/commits/* > {0}.files\ncat <<'FIN'\n{answer}\nFIN\n", seen.display()),
+    )
+    .unwrap();
+    t.store
+        .save_settings(json!({ "reviewers": [{ "name": "mio", "command": format!("sh {}", script.display()) }] }))
+        .unwrap();
+    let mut snap = t.store.snapshot(&t.pr).unwrap();
+    let add =
+        |sha: &str, parent: &str| Commit { sha: sha.into(), parent: Some(parent.into()), ..snap.commits[0].clone() };
+    snap.commits = vec![add(&r.first, &r.base), add(&r.head, &r.first)];
+    let checkout = Checkout::new(&r.clone);
+    let ws = Workspace::prepare(&t.store, &snap, &checkout, &[]).await.unwrap();
+    ws.add_commits(&snap, &checkout).await.unwrap();
+    let req = Request { architecture: true, ..Default::default() };
+    let out = run(&t.store, &snap, &ws, "custom:mio", &req).await.unwrap();
+    assert_eq!((out.summary.as_str(), out.skipped), ("Suma B", 1));
+    let read = |x: &str| std::fs::read_to_string(format!("{}.{x}", seen.display())).unwrap();
+    assert!(read("prompt").contains(&r.first) && read("files").contains("+TWO") && read("files").contains("+three"));
+    let drawn = t.store.architecture(&t.pr).unwrap();
+    assert_eq!((drawn.before.as_str(), drawn.head.as_str()), ("flowchart LR\n  A", r.head.as_str()));
+    let steps: Vec<_> = drawn.steps.iter().map(|s| (s.sha.as_str(), s.diagram.as_str())).collect();
+    assert_eq!(steps, [(r.head.as_str(), "flowchart LR\n  A --> B")]);
+    assert!(t.store.threads(&t.pr).is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn agents_review_a_copy_with_context_and_only_propose() {
     let (t, r) = linked().await;
     write(&r.clone, "docs/spec.md", "máximo 3 reintentos\n");

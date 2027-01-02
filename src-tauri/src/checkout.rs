@@ -271,6 +271,23 @@ impl Checkout {
         diff(&self.dir, &[base, head]).await
     }
 
+    /// Los commits que tocaron un archivo, del último al primero, siguiendo los renames.
+    pub async fn history(&self, base: &str, head: &str, path: &str) -> Result<Vec<FileCommit>> {
+        let range = format!("{base}..{head}");
+        let out =
+            git_ok(&self.dir, &["log", "--follow", "-M", "-z", "--format=%x01%H", "--name-status", &range, "--", path])
+                .await?;
+        // \1 sha \0 estado \0 path \0 [path nuevo \0]
+        Ok(out
+            .split('\u{1}')
+            .filter_map(|c| {
+                let mut parts = c.split('\0').map(|p| p.trim_matches('\n')).filter(|p| !p.is_empty());
+                let sha = parts.next()?.to_string();
+                Some(FileCommit { sha, path: parts.next_back()?.into() })
+            })
+            .collect())
+    }
+
     /// El diff como texto, para un agente.
     pub async fn patch(&self, base: &str, head: &str) -> Result<Vec<u8>> {
         let o = git(

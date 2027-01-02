@@ -393,6 +393,33 @@ impl<S: Sources> Syncer<S> {
             .collect())
     }
 
+    /// Los commits del PR que tocaron un archivo, en orden.
+    pub async fn history(&self, r: &PrRef, path: &str) -> Result<Vec<FileCommit>> {
+        let snap = self.store.require_snapshot(r)?;
+        let (base, head) = (&snap.merge_base_sha, &snap.item.head_sha);
+        let mut found = vec![];
+        if let Some(local) = self.sources.checkout(&r.repo)
+            && local.ensure(&r.repo, base).await
+            && local.ensure(&r.repo, head).await
+        {
+            found = local.history(base, head, path).await?;
+        } else {
+            let gh = self.gh(r)?;
+            let old = snap.files.iter().find(|f| f.path == path).map_or(path, |f| &f.old_path);
+            for name in [path, old] {
+                for sha in gh.history(&r.repo, head, name).await? {
+                    if !found.iter().any(|c: &FileCommit| c.sha == sha) {
+                        found.push(FileCommit { sha, path: name.into() });
+                    }
+                }
+                if old == path {
+                    break;
+                }
+            }
+        }
+        Ok(snap.commits.iter().filter_map(|c| found.iter().find(|f| f.sha == c.sha).cloned()).collect())
+    }
+
     /// Deja en disco el código que rodea a cada thread, para que el agente tenga contexto sin red.
     pub async fn cache_thread_files(&self, r: &PrRef) -> Result<()> {
         let Some(s) = self.store.snapshot(r) else { return Ok(()) };

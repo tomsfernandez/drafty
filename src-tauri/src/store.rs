@@ -197,6 +197,13 @@ impl Store {
         self.render_markdown(&s.item.pr)
     }
 
+    pub fn architecture(&self, r: &PrRef) -> Option<Architecture> {
+        read_json(&self.pr_dir(r).join("architecture.json"))
+    }
+    pub fn save_architecture(&self, r: &PrRef, a: &Architecture) -> Result<()> {
+        write_json(&self.pr_dir(r).join("architecture.json"), a)
+    }
+
     pub fn ops(&self, r: &PrRef) -> Vec<Op> {
         let Ok(dir) = fs::read_dir(self.pr_dir(r).join("ops")) else { return vec![] };
         let mut ops: Vec<Op> = dir

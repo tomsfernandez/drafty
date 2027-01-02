@@ -17,6 +17,22 @@ export interface LocalChanges {
   base: string
   files: ChangedFile[]
 }
+export interface FileCommit {
+  sha: string
+  path: string
+}
+/** La arquitectura a lo largo del PR, dibujada por un agente. Los diagramas son Mermaid. */
+export interface Architecture {
+  agent: string
+  /** Head del PR cuando se dibujó. */
+  head: string
+  createdAt: string
+  summary: string
+  /** Antes del PR. */
+  before: string
+  /** Solo los commits que la cambian, en orden. */
+  steps: { sha: string; summary: string /** Completo, después del commit. */; diagram: string }[]
+}
 export interface PrView {
   snapshot: Snapshot
   threads: Thread[]
@@ -83,10 +99,13 @@ export interface ReviewRequest {
   agents: string[]
   focus: Focus[]
   notes: string
+  /** En vez de un review, dibujar cómo cambia la arquitectura commit a commit. */
+  architecture?: boolean
 }
 export interface ReviewRun {
   id: string
   agent: string
+  architecture: boolean
   startedAt: string
   status: 'running' | 'done' | 'failed' | 'cancelled'
   /** El resumen del agente, o el error. */
@@ -130,6 +149,10 @@ export interface Api {
   local(ref: PrRef): Promise<LocalChanges[] | null>
   openInEditor(at: { ref?: PrRef; dir?: string; path?: string; line?: number }): Promise<void>
   range(ref: PrRef, base: string, head: string): Promise<ChangedFile[]>
+  /** Los commits del PR que tocaron un archivo, en orden, con el nombre que tenía en cada uno. */
+  history(ref: PrRef, path: string): Promise<FileCommit[]>
+  /** null si nadie la dibujó todavía. */
+  architecture(ref: PrRef): Promise<Architecture | null>
   file(ref: PrRef, base: string, head: string, file: ChangedFile): Promise<FileContents>
   addThread(
     ref: PrRef,

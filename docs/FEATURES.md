@@ -11,7 +11,7 @@ Relevado en diciembre de 2026. La documentación de JetBrains no se pudo abrir c
 | Diff lado a lado o unificado, resaltado por palabra, ignorar espacios, colapsar lo que no cambió | Sí                                                                                                  |
 | F7 / ⇧F7 entre cambios, saltando de archivo                                                      | Sí                                                                                                  |
 | Comentarios en el margen, por rango, con draft y sugerencias                                     | Sí                                                                                                  |
-| Timeline del PR y ver un commit solo                                                             | Sí. El commit solo es de lectura                                                                    |
+| Timeline del PR y ver un commit solo, o varios juntos                                            | Sí. Los commits anteriores al último son de lectura                                                 |
 | Enviar: comentar, aprobar o pedir cambios                                                        | Sí                                                                                                  |
 | Navegar el código: ir a definición, usos                                                         | **No.** Es la gran ventaja del IDE                                                                  |
 | Checkout del branch y review dentro del editor                                                   | A medias: lee tu repo local, lista worktrees y abre la línea en el IDE. No cambia de branch por vos |
@@ -42,6 +42,7 @@ Un [estudio sobre el review de IntelliJ](https://arxiv.org/abs/2306.06956) encon
 - Notificación cuando responde el agente.
 - Pedir un review a varios agentes a la vez, con lo que encuentran como propuestas para aceptar o descartar.
 - Links de contexto por proyecto para los agentes.
+- Historia de un archivo dentro del PR, y cómo cambia la arquitectura commit a commit.
 - Diffs de diagramas: un agente dibuja el antes y el después de lo que cambia.
 - Diagramas de Mermaid y vista previa de Markdown, antes y después.
 

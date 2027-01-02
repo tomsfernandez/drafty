@@ -346,6 +346,14 @@ impl GitHub {
         })
     }
 
+    /// Los commits que tocaron un archivo, hasta `head`. No sigue renames.
+    pub async fn history(&self, r: &RepoRef, head: &str, path: &str) -> Result<Vec<String>> {
+        let path = percent_encode_path(path);
+        let found =
+            self.rest(format!("/repos/{}/{}/commits?sha={head}&path={path}&per_page=100", r.owner, r.repo)).await?;
+        Ok(list(&found).map(|c| text(&c["sha"])).collect())
+    }
+
     /// path -> sha del blob, para comparar dos commits sin historia en común.
     pub async fn tree(&self, r: &RepoRef, sha: &str) -> Result<HashMap<String, String>> {
         let t = self.rest(format!("/repos/{}/{}/git/trees/{sha}?recursive=1", r.owner, r.repo)).await?;

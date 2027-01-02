@@ -270,3 +270,13 @@ async fn an_expired_gh_token_is_renewed_once() {
     );
     assert_eq!(gh.renewing(|| async { Some("new".to_string()) }.boxed()).viewer().await.unwrap(), "tom");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn without_a_local_repo_the_history_of_a_file_comes_from_the_api() {
+    let t = Setup::new().await;
+    t.gh.js("db.prevFiles = { [files[0].path]: 'x' }").await;
+    let path = t.store.snapshot(&t.pr).unwrap().files[0].path.clone();
+    let shas = |c: Vec<FileCommit>| c.into_iter().map(|c| c.sha.chars().next().unwrap()).collect::<String>();
+    assert_eq!(shas(t.syncer.history(&t.pr, &path).await.unwrap()), "ph");
+    assert_eq!(shas(t.syncer.history(&t.pr, "no.ts").await.unwrap()), "");
+}

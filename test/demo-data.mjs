@@ -167,8 +167,23 @@ export function localRepo(dir, gh) {
   git(repo, 'remote', 'add', 'origin', 'git@github.com:acme/shop.git')
   gh.db.base = commit(f => f.before, 'Base')
   git(repo, 'checkout', '-qb', demo.headRef)
-  gh.db.prevHead = commit(f => gh.db.prevFiles[f.path] ?? f.after, 'Primera versión')
-  gh.db.head = commit(f => f.after, 'Backoff exponencial')
+  // Lo mismo de a pasos, para recorrerlo commit a commit: `retry.ts` cambia en tres.
+  const retry = demo.files[1]
+  const first = retry.after.replace(/.*setTimeout.*\n/, '')
+  const upTo = (paths, text) => f => (f === retry ? text : paths.test(f.path) ? f.after : f.before)
+  const steps = [
+    [upTo(/^$/, first), 'Agrega withRetry'],
+    [upTo(/^(src|test)/, first), 'Cobra con reintentos y saca el cobro viejo'],
+    [f => gh.db.prevFiles[f.path] ?? f.after, 'Espera entre intentos, con su config y su documentación'],
+    [f => f.after, 'Backoff exponencial'],
+  ]
+  gh.db.commits = []
+  for (const [pick, message] of steps) {
+    const parent = git(repo, 'rev-parse', 'HEAD')
+    gh.db.commits.push([commit(pick, message), parent, message])
+  }
+  gh.db.prevHead = gh.db.commits.at(-2)[0]
+  gh.db.head = gh.db.commits.at(-1)[0]
   if (gh.db.lastReviewed) gh.db.lastReviewed = gh.db.prevHead
   git(repo, 'worktree', 'add', '-q', '-b', 'claude/idempotency', agent)
   writeFileSync(

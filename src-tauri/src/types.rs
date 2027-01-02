@@ -243,6 +243,33 @@ pub struct Commit {
     pub author: String,
     pub date: String,
 }
+/// Un commit que tocó un archivo, con el nombre que tenía ahí.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct FileCommit {
+    pub sha: String,
+    pub path: String,
+}
+/// La arquitectura a lo largo del PR, dibujada por un agente.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Architecture {
+    pub agent: String,
+    /// Head del PR cuando se dibujó.
+    pub head: String,
+    pub created_at: String,
+    pub summary: String,
+    /// Mermaid de cómo era antes del PR.
+    pub before: String,
+    /// Solo los commits que la cambian, en orden.
+    pub steps: Vec<ArchitectureStep>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ArchitectureStep {
+    pub sha: String,
+    pub summary: String,
+    /// El diagrama completo, como queda después del commit.
+    pub diagram: String,
+}
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Check {
     pub name: String,

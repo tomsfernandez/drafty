@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import {
   type AgentSetup,
   type AppState,
+  type FileCommit,
   type InboxGroup,
   type LocalChanges,
   type PrView,
@@ -12,6 +13,7 @@ import {
 } from '../shared/api.ts'
 import {
   type ChangedFile,
+  type Commit,
   type PrListItem,
   type PrRef,
   parsePrRef,
@@ -25,6 +27,7 @@ import {
 import './app.css'
 import { Accounts, Login } from './accounts.tsx'
 import { AgentReviewDialog, Runs, useRuns } from './agents.tsx'
+import { Architecture } from './architecture.tsx'
 import { ago, api, isMac, mod, onEvent } from './client.ts'
 import { Dialog, errText, n, usePersisted } from './common.tsx'
 import { canPreview, type DiffHandle, type DiffOptions, DiffView } from './diff.tsx'
@@ -330,7 +333,17 @@ function buildTree(files: ChangedFile[]): TreeNode[] {
 }
 const leaves = (nodes: TreeNode[]): ChangedFile[] => nodes.flatMap(n => (n.file ? [n.file] : leaves(n.children)))
 
-type Scope = { kind: 'all' } | { kind: 'since' } | { kind: 'commit'; sha: string } | { kind: 'local'; dir: string }
+const about = (c: Commit) => `${c.message}\n${c.sha.slice(0, 7)} · ${c.author} · ${ago(c.date)}`
+
+/** `from` y `to`: el primer y el último commit, incluidos. */
+type Scope =
+  { kind: 'all' } | { kind: 'since' } | { kind: 'commits'; from: string; to: string } | { kind: 'local'; dir: string }
+/** La historia de un archivo. `path` es su nombre en el head del PR; en cada commit pudo tener otro. */
+interface History {
+  path: string
+  head: string
+  commits: FileCommit[]
+}
 
 function Review({
   pr,
@@ -355,7 +368,12 @@ function Review({
   const [path, setPath] = useState<string | null>(null)
   const [startAt, setStartAt] = useState<'first' | 'last' | Thread>('first')
   const [filter, setFilter] = useState('')
-  const [scope, setScope] = useState<Scope>({ kind: 'all' })
+  const [chosen, setScope] = useState<Scope>({ kind: 'all' })
+  const [architecture, setArchitecture] = useState(false)
+  const [history, setHistory] = useState<History | null>(null)
+  const [withHistory, setWithHistory] = usePersisted('history', { on: false })
+  /** Al cambiar de commits, abrir el primer archivo si el que estaba no cambió ahí. */
+  const landing = useRef(false)
   const [ranged, setRanged] = useState<{ key: string; files: ChangedFile[] } | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [help, setHelp] = useState(false)
@@ -430,9 +448,14 @@ function Review({
       clearTimeout(timer)
     }
   }, [pr, hasSnapshot, settings.checkouts])
+  const commits = useMemo(() => s?.commits.filter(c => c.parent) ?? [], [s])
+  const at = (sha: string) => commits.findIndex(c => c.sha === sha)
+  // Después de un rebase, los commits elegidos pueden no estar más.
+  const gone = chosen.kind === 'commits' && (at(chosen.from) < 0 || at(chosen.to) < 0)
+  const scope: Scope = gone ? { kind: 'all' } : chosen
+  const [from, to] = scope.kind === 'commits' ? [at(scope.from), at(scope.to)] : [0, commits.length - 1]
   const worktree = scope.kind === 'local' ? local?.find(l => l.dir === scope.dir) : undefined
 
-  const commit = scope.kind === 'commit' ? s?.commits.find(c => c.sha === scope.sha) : undefined
   const range =
     !s || !pinned
       ? null
@@ -440,8 +463,8 @@ function Review({
         ? { base: worktree.base, head: WORKTREE + worktree.dir }
         : scope.kind === 'since' && s.lastReviewedSha
           ? { base: s.lastReviewedSha, head: pinned.head }
-          : commit?.parent
-            ? { base: commit.parent, head: commit.sha }
+          : scope.kind === 'commits'
+            ? { base: commits[from].parent!, head: commits[to].sha }
             : { base: pinned.base, head: pinned.head }
   const rangeKey = range ? `${range.base}..${range.head}` : ''
   // biome-ignore lint/correctness/useExhaustiveDependencies: `rangeKey` resume a `range`, que es un objeto nuevo en cada render
@@ -481,20 +504,67 @@ function Review({
   const drafts = threads.filter(t => t.visibility === 'draft')
   const viewedCount = allFiles.filter(f => f.viewed).length
   // Los números de línea de un thread son los del head del PR (o de la base, del lado izquierdo).
+  const atHead = range?.head === pinned?.head
   const sides: Side[] = useMemo(
-    () =>
-      scope.kind === 'commit' || scope.kind === 'local' || stale
-        ? []
-        : scope.kind === 'since'
-          ? ['RIGHT']
-          : ['LEFT', 'RIGHT'],
-    [scope.kind, stale],
+    () => (stale || scope.kind === 'local' ? [] : scope.kind === 'all' ? ['LEFT', 'RIGHT'] : atHead ? ['RIGHT'] : []),
+    [scope.kind, atHead, stale],
   )
   const fileThreads = useMemo(() => threads.filter(t => t.path === path), [threads, path])
 
   const select = (p: string | null, at: 'first' | 'last' | Thread = 'first') => {
     setStartAt(at)
     setPath(p)
+    setArchitecture(false)
+  }
+  const pick = (next: Scope, p = path) => {
+    setScope(next)
+    setStartAt('first')
+    landing.current = next.kind === 'commits' || next.kind === 'since'
+    setPath(next.kind === 'local' || (next.kind === 'all' && !s?.files.some(f => f.path === p)) ? null : p)
+  }
+  /** Con `extend`, desde lo que ya estaba elegido hasta este. */
+  const pickCommit = (sha: string, extend = false, p = path) => {
+    const i = at(sha)
+    const [a, b] = extend && scope.kind === 'commits' ? [Math.min(from, i), Math.max(to, i)] : [i, i]
+    pick({ kind: 'commits', from: commits[a].sha, to: commits[b].sha }, p)
+  }
+  // biome-ignore lint/correctness/useExhaustiveDependencies: solo cuando llegan los archivos de lo que se eligió
+  useEffect(() => {
+    if (!landing.current || ranged?.key !== rangeKey) return
+    landing.current = false
+    if (!file && !architecture) setPath(files[0]?.path ?? null)
+  }, [ranged, rangeKey, chosen])
+
+  const tracked =
+    history && history.head === s?.headSha && (history.path === path || history.commits.some(c => c.path === path))
+      ? history
+      : null
+  const wanted = withHistory.on && file && scope.kind !== 'local' && !tracked ? file.path : null
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `s` cambia con cada comentario, y la historia solo con un push
+  useEffect(() => {
+    if (!wanted || !s) return
+    let live = true
+    const name = s.files.find(f => f.path === wanted || f.oldPath === wanted)?.path ?? wanted
+    api.history(pr, name).then(
+      found => live && setHistory({ path: name, head: s.headSha, commits: found }),
+      e => live && setError(errText(e)),
+    )
+    return () => {
+      live = false
+    }
+  }, [wanted, s?.headSha])
+  /** Commit siguiente o anterior; con la historia abierta, de los que tocaron el archivo. Pasando la punta, todo el PR. */
+  const stepCommit = (d: 1 | -1) => {
+    const own = withHistory.on && !architecture && tracked ? tracked : null
+    const list = own?.commits ?? commits.map(c => ({ sha: c.sha, path }))
+    const next =
+      scope.kind !== 'commits'
+        ? list.at(d > 0 ? 0 : -1)
+        : d > 0
+          ? list.find(c => at(c.sha) > to)
+          : list.findLast(c => at(c.sha) < from)
+    if (next) pickCommit(next.sha, false, next.path)
+    else pick({ kind: 'all' }, own?.path ?? path)
   }
   const move = (d: 1 | -1, at: 'first' | 'last' = 'first') => {
     const i = files.findIndex(f => f.path === path)
@@ -503,6 +573,7 @@ function Review({
     else if (d < 0 && i === 0) select(null)
   }
   const jump = (t: Thread) => {
+    setArchitecture(false)
     if (scope.kind !== 'all') setScope({ kind: 'all' })
     if (t.path === path && scope.kind === 'all') diff.current?.reveal(t)
     else select(t.path, t)
@@ -546,6 +617,9 @@ function Review({
     const act: Record<string, () => void> = {
       ']': () => move(1),
       '[': () => move(-1),
+      '.': () => stepCommit(1),
+      ',': () => stepCommit(-1),
+      h: () => setWithHistory({ on: !withHistory.on }),
       c: () => diff.current?.comment(),
       o: openEditor,
       v: () => {
@@ -630,7 +704,7 @@ function Review({
           Submit review{drafts.length > 0 && <span className="count">{drafts.length}</span>}
         </button>
       </header>
-      <Runs runs={runs} run={run} onSee={() => setTab('threads')} />
+      <Runs runs={runs} run={run} onSee={() => setTab('threads')} onArchitecture={() => setArchitecture(true)} />
       {stale && (
         <div className="banner">
           There are new commits. Update the diff to see and add comments.{' '}
@@ -661,48 +735,48 @@ function Review({
           {tab === 'files' ? (
             <>
               <div className="pad">
-                <select
-                  aria-label="Which changes to show"
-                  value={
-                    scope.kind === 'commit' ? scope.sha : scope.kind === 'local' ? WORKTREE + scope.dir : scope.kind
-                  }
-                  onChange={e => {
-                    const v = e.target.value
-                    setPath(null)
-                    setScope(
-                      v === 'all' || v === 'since'
-                        ? { kind: v }
-                        : v.startsWith(WORKTREE)
-                          ? { kind: 'local', dir: v.slice(WORKTREE.length) }
-                          : { kind: 'commit', sha: v },
-                    )
-                  }}
-                >
-                  <option value="all">All changes</option>
-                  <option value="since" disabled={!s.lastReviewedSha || s.lastReviewedSha === pinned?.head}>
-                    Since your last review{s.lastReviewedSha === pinned?.head ? ' (nothing new)' : ''}
-                  </option>
-                  {!!local?.length && (
-                    <optgroup label="On your disk, not pushed">
-                      {local.map(l => (
-                        <option key={l.dir} value={WORKTREE + l.dir}>
-                          {l.branch ?? 'Detached HEAD'} ({n(l.files.length, 'file', 'files')}) ·{' '}
-                          {l.dir.split('/').at(-1)}
-                        </option>
-                      ))}
-                    </optgroup>
+                <div className="scopes" role="group" aria-label="Which changes to show">
+                  <button aria-pressed={scope.kind === 'all'} onClick={() => pick({ kind: 'all' })}>
+                    All changes <span className="dim">{n(commits.length, 'commit', 'commits')}</span>
+                  </button>
+                  {s.lastReviewedSha && (
+                    <button
+                      aria-pressed={scope.kind === 'since'}
+                      disabled={s.lastReviewedSha === pinned?.head}
+                      onClick={() => pick({ kind: 'since' })}
+                    >
+                      Since your last review
+                      {s.lastReviewedSha === pinned?.head && <span className="dim">nothing new</span>}
+                    </button>
                   )}
-                  <optgroup label="One commit">
-                    {s.commits
-                      .filter(c => c.parent)
-                      .toReversed()
-                      .map(c => (
-                        <option key={c.sha} value={c.sha}>
-                          {c.sha.slice(0, 7)} {c.message}
-                        </option>
-                      ))}
-                  </optgroup>
-                </select>
+                  {!!local?.length && <small>On your disk, not pushed</small>}
+                  {local?.map(l => (
+                    <button
+                      key={l.dir}
+                      title={l.dir}
+                      aria-pressed={scope.kind === 'local' && scope.dir === l.dir}
+                      onClick={() => pick({ kind: 'local', dir: l.dir })}
+                    >
+                      <span>{l.branch ?? 'Detached HEAD'}</span>
+                      <span className="dim">{n(l.files.length, 'file', 'files')}</span>
+                    </button>
+                  ))}
+                  <small title="Or step through them with , and .">Commits · ⇧ click to combine several</small>
+                  {commits.map((c, i) => (
+                    <button
+                      key={c.sha}
+                      title={about(c)}
+                      aria-pressed={scope.kind === 'commits' && i >= from && i <= to}
+                      ref={el => {
+                        if (scope.kind === 'commits' && i === to) el?.scrollIntoView({ block: 'nearest' })
+                      }}
+                      onClick={e => pickCommit(c.sha, e.shiftKey)}
+                    >
+                      <span>{c.message}</span>
+                      <span className="dim mono">{c.sha.slice(0, 7)}</span>
+                    </button>
+                  ))}
+                </div>
                 {hasSnapshot && local === null && !settings.checkouts[repoKey(pr).toLowerCase()] && (
                   <button onClick={onLink}>Link your local repo…</button>
                 )}
@@ -727,8 +801,14 @@ function Review({
                 )}
               </div>
               <div className="tree">
-                <button className={`node overview ${path === null ? 'sel' : ''}`} onClick={() => select(null)}>
+                <button
+                  className={`node overview ${path === null && !architecture ? 'sel' : ''}`}
+                  onClick={() => select(null)}
+                >
                   PR overview
+                </button>
+                <button className={`node overview ${architecture ? 'sel' : ''}`} onClick={() => setArchitecture(true)}>
+                  Architecture
                 </button>
                 {scope.kind !== 'all' && scope.kind !== 'local' && ranged?.key !== rangeKey && (
                   <div className="dim none">Comparing…</div>
@@ -740,7 +820,7 @@ function Review({
                   readOnly={scope.kind === 'local'}
                   nodes={tree}
                   depth={0}
-                  selected={path}
+                  selected={architecture ? null : path}
                   threads={open}
                   onSelect={p => select(p)}
                   onViewed={setViewed}
@@ -794,7 +874,20 @@ function Review({
           )}
         </aside>
         <main>
-          {file ? (
+          {architecture ? (
+            <Architecture
+              pr={pr}
+              commits={commits}
+              from={from}
+              to={to}
+              head={s.headSha}
+              runs={runs}
+              linked={!!settings.checkouts[repoKey(pr).toLowerCase()]}
+              run={run}
+              onLink={onLink}
+              onPick={sha => (sha ? pickCommit(sha) : pick({ kind: 'all' }))}
+            />
+          ) : file ? (
             <>
               <div className="toolbar">
                 <button
@@ -822,6 +915,14 @@ function Review({
                 <span>
                   <i className="add">+{file.additions}</i> <i className="del">−{file.deletions}</i>
                 </span>
+                {scope.kind === 'commits' && !sides.length && (
+                  <span
+                    className="tag"
+                    title="Comments go on the latest version of the PR. Choose All changes or the last commit to comment."
+                  >
+                    Read only
+                  </span>
+                )}
                 {canPreview(file.path) && (
                   <button
                     className={`end ${rendered.on ? 'on' : ''}`}
@@ -838,6 +939,16 @@ function Review({
                   {toggle('ignoreWhitespace', 'Ignore whitespace', 'Ignore whitespace changes (W)')}
                   {toggle('wrap', 'Wrap', 'Wrap long lines')}
                 </span>
+                {scope.kind !== 'local' && (
+                  <button
+                    className={withHistory.on ? 'on' : ''}
+                    aria-pressed={withHistory.on}
+                    title="How each commit changed this file (H)"
+                    onClick={() => setWithHistory({ on: !withHistory.on })}
+                  >
+                    History
+                  </button>
+                )}
                 {settings.checkouts[repoKey(pr).toLowerCase()] && (
                   <button title={`Open in ${EDITOR[settings.editor]} (O)`} onClick={openEditor}>
                     {EDITOR[settings.editor]}
@@ -850,6 +961,35 @@ function Review({
                   </label>
                 )}
               </div>
+              {withHistory.on && scope.kind !== 'local' && (
+                <div className="chips history" role="group" aria-label="Commits that changed this file">
+                  <button
+                    className={scope.kind === 'all' ? 'on' : ''}
+                    aria-pressed={scope.kind === 'all'}
+                    onClick={() => pick({ kind: 'all' }, tracked?.path ?? path)}
+                  >
+                    Whole PR
+                  </button>
+                  {tracked?.commits.map(c => {
+                    const i = at(c.sha)
+                    const on = scope.kind === 'commits' && i >= from && i <= to
+                    return (
+                      i >= 0 && (
+                        <button
+                          key={c.sha}
+                          className={on ? 'on' : ''}
+                          aria-pressed={on}
+                          title={about(commits[i])}
+                          onClick={e => pickCommit(c.sha, e.shiftKey, c.path)}
+                        >
+                          {commits[i].message}
+                        </button>
+                      )
+                    )
+                  })}
+                  {!tracked && <span className="dim">Loading…</span>}
+                </div>
+              )}
               <DiffView
                 ref={diff}
                 pr={pr}
@@ -901,6 +1041,8 @@ function Review({
                 ['] / [', 'Next / previous file'],
                 ['C', 'Comment on the line or selection'],
                 ['N', 'Next open comment'],
+                [', / .', 'Previous / next commit'],
+                ['H', 'How each commit changed this file'],
                 ['V', 'Mark as viewed and continue'],
                 ['U', 'Side by side / unified'],
                 ['R', 'Ask agents for a review'],

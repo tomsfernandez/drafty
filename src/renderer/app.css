@@ -371,6 +371,78 @@ aside {
 .pad select {
   text-overflow: ellipsis;
 }
+.scopes {
+  max-height: 32vh;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--bg);
+}
+.scopes button {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  padding: 3px 8px;
+  text-align: left;
+}
+.scopes button:hover:not(:disabled) {
+  background: var(--hover);
+}
+.scopes button[aria-pressed="true"] {
+  background: var(--sel);
+}
+.scopes button > .dim {
+  margin-left: auto;
+  font-size: 11px;
+}
+.scopes button > span:not(.dim) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.scopes small {
+  padding: 5px 8px 2px;
+  font-size: 11px;
+}
+.chips.history {
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+  overflow-x: auto;
+  margin: 0;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--line);
+}
+.chips.history button {
+  flex: 0 0 auto;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 1px 8px;
+}
+.architecture .diagrams {
+  max-width: none;
+}
+.architecture h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.architecture select {
+  width: auto;
+}
+.architecture .row {
+  margin: 0;
+}
+.architecture .banner {
+  margin: 8px 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.architecture .diagram {
+  flex-basis: 420px;
+}
 .progress {
   height: 3px;
   background: var(--line);
@@ -815,7 +887,7 @@ legend {
   border: 1px solid var(--line);
   border-radius: 6px;
 }
-.md .diagram {
+.diagram {
   display: block;
   width: 100%;
   margin: 8px 0;
@@ -984,11 +1056,14 @@ dialog.wide {
 }
 .diagram-diff .diagram {
   flex: 1 1 280px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   min-width: 0;
   margin: 0;
 }
 .diagram > b {
-  display: block;
+  align-self: flex-start;
   margin-bottom: 6px;
   color: var(--dim);
   font-size: 12px;

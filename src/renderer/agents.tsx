@@ -13,7 +13,7 @@ const FOCUS: [Focus, string][] = [
   ['design', 'Design'],
   ['diagram', 'Draw the change'],
 ]
-const nameOf = (id: string) =>
+export const nameOf = (id: string) =>
   ({ claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini' })[id] ?? id.replace(/^custom:/, '')
 
 export function useRuns(pr: PrRef): ReviewRun[] {
@@ -41,13 +41,23 @@ function Elapsed({ since }: { since: string }) {
     </>
   )
 }
-export function Runs({ runs, run, onSee }: { runs: ReviewRun[]; run: Run; onSee: () => void }) {
+export function Runs({
+  runs,
+  run,
+  onSee,
+  onArchitecture,
+}: {
+  runs: ReviewRun[]
+  run: Run
+  onSee: () => void
+  onArchitecture: () => void
+}) {
   return runs.map(r => (
     <div key={r.id} className={`banner agent-run ${r.status === 'failed' ? 'bad' : ''}`}>
       <b>✦ {nameOf(r.agent)}</b>
       {r.status === 'running' ? (
         <span>
-          reviewing… <Elapsed since={r.startedAt} />
+          {r.architecture ? 'drawing the architecture…' : 'reviewing…'} <Elapsed since={r.startedAt} />
         </span>
       ) : (
         <span className="what" title={r.summary}>
@@ -55,10 +65,13 @@ export function Runs({ runs, run, onSee }: { runs: ReviewRun[]; run: Run; onSee:
             ? 'stopped'
             : r.status === 'failed'
               ? r.summary
-              : `${n(r.comments, 'comment', 'comments')}${r.skipped ? ` (${r.skipped} skipped)` : ''}. ${r.summary}`}
+              : r.architecture
+                ? `Architecture drawn. ${r.summary}`
+                : `${n(r.comments, 'comment', 'comments')}${r.skipped ? ` (${r.skipped} skipped)` : ''}. ${r.summary}`}
         </span>
       )}
       {r.status === 'done' && r.comments > 0 && <button onClick={onSee}>See comments</button>}
+      {r.status === 'done' && r.architecture && <button onClick={onArchitecture}>See architecture</button>}
       <button className="ghost end" onClick={() => run(api.stopRun(r.id))}>
         {r.status === 'running' ? 'Stop' : 'Dismiss'}
       </button>

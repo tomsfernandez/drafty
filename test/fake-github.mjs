@@ -32,6 +32,7 @@ export async function startFakeGitHub({
     fail: null,
     n: 0,
     lastReviewed: null,
+    commits: null,
     searches: [],
     sso: false,
     token: null,
@@ -83,10 +84,12 @@ export async function startFakeGitHub({
     ]),
   }
   const commits = () =>
-    [
-      [db.prevHead, db.base, 'Primera versión'],
-      [db.head, db.prevHead, 'Cambios del review'],
-    ].map(([oid, parent, messageHeadline]) => ({
+    (
+      db.commits ?? [
+        [db.prevHead, db.base, 'Primera versión'],
+        [db.head, db.prevHead, 'Cambios del review'],
+      ]
+    ).map(([oid, parent, messageHeadline]) => ({
       commit: {
         oid,
         messageHeadline,
@@ -237,6 +240,17 @@ export async function startFakeGitHub({
         merge_base_commit: { sha: compared[1] },
         files: files.filter(f => compared[1] !== db.prevHead || f.path in db.prevFiles).map(restFile),
       })
+    }
+    if (/\/commits$/.test(url.pathname)) {
+      const path = url.searchParams.get('path')
+      const touched = [files.some(f => f.path === path) && db.prevHead, path in db.prevFiles && db.head]
+      return send(
+        200,
+        touched
+          .filter(Boolean)
+          .toReversed()
+          .map(sha => ({ sha })),
+      )
     }
     if (content) {
       const f = files.find(f => f.path === decodeURIComponent(content[1])),
